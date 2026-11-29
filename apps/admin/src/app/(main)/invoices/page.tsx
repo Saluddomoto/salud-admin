@@ -7,7 +7,7 @@ import { useAuth } from '@/hooks/useAuth'
 import {
   fetchInvoices, insertInvoice, updateInvoice, deleteInvoice, fetchCustomers,
   fetchInvoiceNoteTemplates, insertInvoiceNoteTemplate, deleteInvoiceNoteTemplate,
-  fetchProjects, updateZestasBilledDate,
+  fetchProjects, updateZestasBilledDate, AuthExpiredError,
   type DbInvoice, type DbCustomer, type InvoiceItem, type InvoiceInput, type InvoiceDocType, type InvoiceIssuer,
   type DbInvoiceNoteTemplate,
 } from '@/lib/db'
@@ -139,6 +139,15 @@ function CustomerFillPicker({ customers, onPick }: {
 
 // 請求書作成時に、ゼスタス請求リストの未請求項目を選んで請求書の項目に取り込む。
 // 選んだ項目は、保存時に「請求済」にできる（チェックを外せばしない）。
+// 保存に失敗したときの表示。ログインの有効期限切れは、対処（再ログイン）が分かる文言にする。
+function saveErrorMessage(e: unknown): string {
+  if (e instanceof AuthExpiredError) {
+    return 'ログインの有効期限が切れたため保存できませんでした。入力内容をメモしてから、画面左下のログアウトボタンからログアウトし、再ログインして、もう一度作成してください。'
+  }
+  const detail = e instanceof Error ? e.message : (e as { message?: string } | null)?.message
+  return detail ? `保存に失敗しました（${detail}）` : '保存に失敗しました'
+}
+
 function ZestasItemPicker({ picked, setPicked, markBilled, setMarkBilled, items, setItems, addressedToZestas, onAdded }: {
   // 請求先がゼスタス宛てのとき true。自動で開いて、取り込める旨を案内する
   addressedToZestas?: boolean
@@ -938,8 +947,8 @@ function AddModal({ customers, noteTemplates, onNoteTemplatesChanged, initialDoc
         await Promise.all(picked.map(it => updateZestasBilledDate(it.projectId, it.kind, form.issue_date))).catch(() => {})
       }
       onSaved(saved)
-    } catch {
-      setErr('保存に失敗しました')
+    } catch (e) {
+      setErr(saveErrorMessage(e))
     } finally {
       setSaving(false)
     }
@@ -1002,8 +1011,8 @@ function EditModal({ invoice, customers, noteTemplates, onNoteTemplatesChanged, 
     try {
       const saved = await updateInvoice(invoice.id, formToInput(form))
       onSaved(saved)
-    } catch {
-      setErr('保存に失敗しました')
+    } catch (e) {
+      setErr(saveErrorMessage(e))
       setSaving(false)
     }
   }

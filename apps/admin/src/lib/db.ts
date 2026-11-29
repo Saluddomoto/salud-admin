@@ -181,6 +181,30 @@ export type DbMessage = {
 
 const db = () => createClient()
 
+// ログインの有効期限切れ（アクセストークンの期限切れ）による失敗か
+function isAuthExpiredError(error: { code?: string; message?: string; status?: number } | null): boolean {
+  if (!error) return false
+  return error.status === 401 || error.code === 'PGRST301' || /JWT|expired/i.test(error.message ?? '')
+}
+
+// 保存系の処理を、ログインの有効期限切れのときだけ、トークンを更新してもう一度だけ実行する。
+// 画面を開いたまま長時間たつと、ブラウザ側のトークンが切れて 401 になることがあるため。
+// 更新もできなかった場合は、画面に再ログインを促せるよう AuthExpiredError を投げる。
+export class AuthExpiredError extends Error {
+  constructor() { super('ログインの有効期限が切れました') }
+}
+async function withAuthRetry<T>(run: () => PromiseLike<{ data: T | null; error: { code?: string; message?: string; status?: number } | null }>): Promise<T> {
+  let res = await run()
+  if (isAuthExpiredError(res.error)) {
+    const { error: refreshError } = await db().auth.refreshSession()
+    if (refreshError) throw new AuthExpiredError()
+    res = await run()
+    if (isAuthExpiredError(res.error)) throw new AuthExpiredError()
+  }
+  if (res.error) throw res.error
+  return res.data as T
+}
+
 // ── 顧客 ─────────────────────────────────────────────
 export async function fetchCustomers(): Promise<DbCustomer[]> {
   const { data, error } = await db()
@@ -1465,21 +1489,19 @@ export async function fetchInvoices(): Promise<DbInvoice[]> {
 export async function insertInvoice(input: InvoiceInput): Promise<DbInvoice> {
   const client = db()
   const { data: { user } } = await client.auth.getUser()
-  const { data, error } = await client.from('invoices')
+  const data = await withAuthRetry(() => db().from('invoices')
     .insert({ ...input, created_by: user?.id ?? null })
     .select(INVOICE_SELECT)
-    .single()
-  if (error) throw error
+    .single())
   return data as unknown as DbInvoice
 }
 
 export async function updateInvoice(id: string, patch: InvoiceInput): Promise<DbInvoice> {
-  const { data, error } = await db().from('invoices')
+  const data = await withAuthRetry(() => db().from('invoices')
     .update(patch)
     .eq('id', id)
     .select(INVOICE_SELECT)
-    .single()
-  if (error) throw error
+    .single())
   return data as unknown as DbInvoice
 }
 
