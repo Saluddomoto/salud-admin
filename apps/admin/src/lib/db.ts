@@ -2054,3 +2054,93 @@ export async function deleteSubsidyProgramDeadline(id: string) {
   const { error } = await db().from('subsidy_program_deadlines').delete().eq('id', id)
   if (error) throw error
 }
+
+/* ─── LINEグループ記録（スコアマン）─────────────────── */
+export type DbLineGroup = {
+  id: string
+  line_group_id: string
+  group_name: string | null
+  customer_id: string | null
+  project_id: string | null
+  created_at: string
+  customers: { company_name: string } | null
+  projects: { title: string } | null
+}
+
+export type DbLineGroupLogMessage = {
+  id: string
+  sender_name: string | null
+  body: string
+  received_at: string
+}
+
+export type DbLineGroupSummary = {
+  id: string
+  line_group_id: string
+  period_from: string | null
+  period_to: string
+  message_count: number
+  overview: string
+  decisions: string[]
+  client_requests: string[]
+  todos: string[]
+  created_at: string
+}
+
+export async function fetchLineGroups(): Promise<DbLineGroup[]> {
+  const { data, error } = await db()
+    .from('line_groups')
+    .select('id, line_group_id, group_name, customer_id, project_id, created_at, customers(company_name), projects(title)')
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return (data ?? []) as unknown as DbLineGroup[]
+}
+
+// グループごとの発言数と最新の発言日時（一覧表示用）
+export async function fetchLineGroupStats(groupIds: string[]): Promise<Record<string, { count: number; last: string | null }>> {
+  const entries = await Promise.all(groupIds.map(async gid => {
+    const [{ count }, { data: latest }] = await Promise.all([
+      db().from('messages').select('id', { count: 'exact', head: true }).eq('channel', 'line').eq('line_group_id', gid),
+      db().from('messages').select('received_at').eq('channel', 'line').eq('line_group_id', gid)
+        .order('received_at', { ascending: false }).limit(1),
+    ])
+    return [gid, { count: count ?? 0, last: latest?.[0]?.received_at ?? null }] as const
+  }))
+  return Object.fromEntries(entries)
+}
+
+// 1グループの全発言（古い順）。1回に取れる件数に上限があるため、ページを分けて全件取得する
+export async function fetchLineGroupMessages(lineGroupId: string): Promise<DbLineGroupLogMessage[]> {
+  const PAGE = 1000
+  const all: DbLineGroupLogMessage[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db()
+      .from('messages')
+      .select('id, sender_name, body, received_at')
+      .eq('channel', 'line')
+      .eq('line_group_id', lineGroupId)
+      .order('received_at', { ascending: true })
+      .range(from, from + PAGE - 1)
+    if (error) throw error
+    all.push(...((data ?? []) as DbLineGroupLogMessage[]))
+    if (!data || data.length < PAGE) break
+  }
+  return all
+}
+
+export async function fetchLineGroupSummaries(lineGroupId: string): Promise<DbLineGroupSummary[]> {
+  const { data, error } = await db()
+    .from('line_group_summaries')
+    .select('id, line_group_id, period_from, period_to, message_count, overview, decisions, client_requests, todos, created_at')
+    .eq('line_group_id', lineGroupId)
+    .order('period_to', { ascending: false })
+  if (error) throw error
+  return (data ?? []) as DbLineGroupSummary[]
+}
+
+// グループと顧客・案件の紐付け
+export async function updateLineGroupLink(id: string, link: { customer_id: string | null; project_id: string | null }) {
+  const { data, error } = await db().from('line_groups').update(link).eq('id', id).select('id')
+  if (error) throw error
+  if (!data || data.length === 0) throw new Error('更新できませんでした（権限がない可能性があります）')
+}
