@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import {
   fetchLineGroups, fetchLineGroupStats, fetchLineGroupMessages, fetchLineGroupSummaries,
-  updateLineGroupLink, fetchCustomers, fetchProjects,
+  updateLineGroupLink, getLineAttachmentUrl, fetchCustomers, fetchProjects,
   type DbLineGroup, type DbLineGroupLogMessage, type DbLineGroupSummary, type DbCustomer, type DbProject,
 } from '@/lib/db'
 
@@ -21,6 +21,52 @@ function dateHeading(date: string): string {
   const d = new Date(`${date}T00:00:00+09:00`)
   const w = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()]
   return `${date.slice(0, 4)}年${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日（${w}）`
+}
+
+function formatSize(bytes: number | null): string {
+  if (!bytes) return ''
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))}KB` : `${(bytes / 1024 / 1024).toFixed(1)}MB`
+}
+
+// 保存した画像（サムネイル表示・クリックで拡大）／ファイル（元の名前でダウンロード）
+function Attachment({ m }: { m: DbLineGroupLogMessage }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const isImage = m.attachment_kind === 'image'
+
+  // 画像は表示のため、すぐURLを作る。ファイルはクリックされたときに作る
+  useEffect(() => {
+    if (!isImage || !m.attachment_path) return
+    getLineAttachmentUrl(m.attachment_path).then(u => (u ? setUrl(u) : setFailed(true)))
+  }, [isImage, m.attachment_path])
+
+  if (!m.attachment_path) return null
+
+  if (isImage) {
+    if (failed) return <p className="text-xs text-rose-500">画像を開けませんでした</p>
+    return url ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <a href={url} target="_blank" rel="noopener noreferrer" className="mt-1 block w-fit">
+        <img src={url} alt="LINEで送られた画像" className="max-h-48 max-w-full rounded-lg border border-slate-200 object-contain" />
+      </a>
+    ) : <p className="mt-1 text-xs text-slate-400">画像を読み込み中...</p>
+  }
+
+  const download = async () => {
+    const u = await getLineAttachmentUrl(m.attachment_path!, m.attachment_name ?? undefined)
+    if (u) window.location.href = u
+    else setFailed(true)
+  }
+  return (
+    <div className="mt-1">
+      <button type="button" onClick={download}
+        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-brand-700 hover:bg-slate-100">
+        <span>📄 {m.attachment_name ?? 'ファイル'}</span>
+        <span className="text-xs text-slate-400">{formatSize(m.attachment_size)}</span>
+      </button>
+      {failed && <p className="text-xs text-rose-500">ファイルを開けませんでした</p>}
+    </div>
+  )
 }
 
 function BulletBlock({ title, items, cls }: { title: string; items: string[]; cls: string }) {
@@ -297,7 +343,9 @@ function GroupDetail({ group, customers, projects, onLinked }: {
                         <span className="font-semibold text-slate-600">{m.sender_name ?? '(不明)'}</span>
                         <span>{jstParts(m.received_at).time}</span>
                       </div>
-                      <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{m.body}</p>
+                      {m.attachment_path ? <Attachment m={m} /> : (
+                        <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{m.body}</p>
+                      )}
                     </div>
                   ))}
                 </div>

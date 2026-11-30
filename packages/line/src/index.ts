@@ -15,7 +15,7 @@ export type LineWebhookEvent = {
   type: string
   replyToken?: string
   source?: { type: 'user' | 'group' | 'room'; userId?: string; groupId?: string; roomId?: string }
-  message?: { id: string; type: string; text?: string }
+  message?: { id: string; type: string; text?: string; fileName?: string; fileSize?: number }
   timestamp?: number
 }
 
@@ -109,6 +109,30 @@ export async function getLineGroupMemberProfile(
   try {
     const res = await callLineApi(`/group/${groupId}/member/${userId}`, accessToken)
     return (await res.json()) as { displayName: string; pictureUrl?: string }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 画像・ファイルなどの本体を、LINEのサーバーから取得する（受信から一定期間しか取得できないため、受信時に保存する）。
+ * maxBytes を超える場合・取得に失敗した場合は null を返す。
+ */
+export async function getLineMessageContent(
+  messageId: string,
+  accessToken: string,
+  maxBytes: number,
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  try {
+    const res = await fetch(`https://api-data.line.me/v2/bot/message/${messageId}/content`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    if (!res.ok) return null
+    const declared = Number(res.headers.get('content-length') ?? 0)
+    if (declared > maxBytes) return null
+    const buffer = Buffer.from(await res.arrayBuffer())
+    if (buffer.length > maxBytes) return null
+    return { buffer, contentType: res.headers.get('content-type') ?? 'application/octet-stream' }
   } catch {
     return null
   }

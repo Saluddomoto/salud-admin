@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import {
   getLineGroupMemberProfile,
   getLineGroupSummary,
+  getLineMessageContent,
   getLineProfile,
   lineReply,
   verifyLineSignature,
@@ -12,6 +13,63 @@ import { parseEventMessage } from '@/lib/line-event-parser'
 import { classifyLineMessageForTask } from '@salud/ai'
 
 type AdminClient = ReturnType<typeof createAdminClient>
+
+// LINEグループで送られた画像・ファイルを保存する（スコアマン）。1件20MBまで。
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
+function extensionOf(name: string | undefined, contentType: string): string {
+  const m = name?.match(/\.[A-Za-z0-9]{1,8}$/)
+  if (m) return m[0].toLowerCase()
+  if (contentType.includes('jpeg')) return '.jpg'
+  if (contentType.includes('png')) return '.png'
+  if (contentType.includes('gif')) return '.gif'
+  if (contentType.includes('webp')) return '.webp'
+  if (contentType.includes('pdf')) return '.pdf'
+  return ''
+}
+
+// 保存に失敗しても、発言の記録（「…を受信しました」の一文）は残す。
+async function saveLineAttachment(
+  admin: AdminClient,
+  params: {
+    messageRowId: string
+    groupId: string
+    lineMessageId: string
+    kind: 'image' | 'file'
+    fileName?: string
+    declaredSize?: number
+    accessToken: string
+  },
+) {
+  try {
+    if (params.declaredSize && params.declaredSize > MAX_ATTACHMENT_BYTES) {
+      await admin.from('messages').update({
+        body: `（ファイル「${params.fileName ?? ''}」は20MBを超えているため、保存していません）`,
+      }).eq('id', params.messageRowId)
+      return
+    }
+    const content = await getLineMessageContent(params.lineMessageId, params.accessToken, MAX_ATTACHMENT_BYTES)
+    if (!content) return
+    // 保存先のキーは英数字のみ（日本語のファイル名は、元の名前を別の列に持たせる）
+    const path = `${params.groupId}/${params.lineMessageId}${extensionOf(params.fileName, content.contentType)}`
+    const { error: uploadError } = await admin.storage
+      .from('line-attachments')
+      .upload(path, content.buffer, { contentType: content.contentType, upsert: true })
+    if (uploadError) { console.error('LINE webhook: attachment upload failed', uploadError); return }
+    const displayName = params.kind === 'file'
+      ? (params.fileName ?? 'ファイル')
+      : `画像_${params.lineMessageId}${extensionOf(undefined, content.contentType)}`
+    await admin.from('messages').update({
+      attachment_path: path,
+      attachment_name: displayName,
+      attachment_kind: params.kind,
+      attachment_size: content.buffer.length,
+      body: params.kind === 'file' ? `（ファイル: ${displayName}）` : '（画像）',
+    }).eq('id', params.messageRowId)
+  } catch (e) {
+    console.error('LINE webhook: saveLineAttachment failed', e)
+  }
+}
 
 // グループ/複数人トークを初回検知時に line_groups へ登録する（既存なら何もしない）
 async function ensureLineGroup(admin: AdminClient, groupId: string, accessToken: string) {
@@ -241,6 +299,19 @@ export async function POST(req: Request) {
       ...(channel.account ? { line_account: channel.account } : {}),
     }).select('id').single()
     if (error) console.error('LINE webhook: insert failed', error)
+
+    // グループの画像・ファイルは、本体を保存して、会話ログから開けるようにする
+    if (isGroup && groupId && inserted?.id && (event.message.type === 'image' || event.message.type === 'file')) {
+      await saveLineAttachment(admin, {
+        messageRowId: inserted.id as string,
+        groupId,
+        lineMessageId: event.message.id,
+        kind: event.message.type,
+        fileName: event.message.fileName,
+        declaredSize: event.message.fileSize,
+        accessToken,
+      })
+    }
 
     if (isGroup && groupId && event.message.type === 'text') {
       await maybeCreateTaskDraft(admin, {

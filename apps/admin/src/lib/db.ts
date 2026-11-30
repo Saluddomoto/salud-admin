@@ -2072,6 +2072,11 @@ export type DbLineGroupLogMessage = {
   sender_name: string | null
   body: string
   received_at: string
+  // 画像・ファイル（保存できたもののみ）
+  attachment_path: string | null
+  attachment_name: string | null
+  attachment_kind: 'image' | 'file' | null
+  attachment_size: number | null
 }
 
 export type DbLineGroupSummary = {
@@ -2116,7 +2121,7 @@ export async function fetchLineGroupMessages(lineGroupId: string): Promise<DbLin
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db()
       .from('messages')
-      .select('id, sender_name, body, received_at')
+      .select('id, sender_name, body, received_at, attachment_path, attachment_name, attachment_kind, attachment_size')
       .eq('channel', 'line')
       .eq('line_group_id', lineGroupId)
       .order('received_at', { ascending: true })
@@ -2143,4 +2148,12 @@ export async function updateLineGroupLink(id: string, link: { customer_id: strin
   const { data, error } = await db().from('line_groups').update(link).eq('id', id).select('id')
   if (error) throw error
   if (!data || data.length === 0) throw new Error('更新できませんでした（権限がない可能性があります）')
+}
+
+// 保存したLINEの画像・ファイルを、一定時間だけ開けるURLにする。download を渡すと、元のファイル名で保存される
+export async function getLineAttachmentUrl(path: string, downloadName?: string): Promise<string | null> {
+  const { data, error } = await db().storage.from('line-attachments')
+    .createSignedUrl(path, 60 * 10, downloadName ? { download: downloadName } : undefined)
+  if (error || !data) return null
+  return data.signedUrl
 }
