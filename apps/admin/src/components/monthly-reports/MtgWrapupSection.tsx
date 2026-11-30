@@ -101,9 +101,10 @@ export function MtgWrapupSection({ period, label }: { period: string; label: str
     }
   }
 
-  const addTasks = async () => {
+  // 選んだ候補（または、1件ごとのボタンで指定した候補）を、タスク管理に追加する
+  const addTasks = async (only?: number) => {
     if (!wrapup) return
-    const idxs = [...selected].filter(i => !wrapup.tasks[i]?.added)
+    const idxs = (only !== undefined ? [only] : [...selected]).filter(i => !wrapup.tasks[i]?.added)
     if (idxs.length === 0) return
     setAdding(true)
     setNotice('')
@@ -124,8 +125,10 @@ export function MtgWrapupSection({ period, label }: { period: string; label: str
       const nextTasks: DbMtgWrapupTask[] = wrapup.tasks.map((t, i) => (done.has(i) ? { ...t, added: true } : t))
       await updateMtgWrapupTasks(period, nextTasks)
       setWrapup({ ...wrapup, tasks: nextTasks })
-      setSelected(new Set())
-      setNotice(`${done.size}件を、タスク管理に追加しました`)
+      setSelected(prev => { const n = new Set(prev); done.forEach(i => n.delete(i)); return n })
+      setNotice(done.size === 1
+        ? `「${wrapup.tasks[[...done][0]!]!.title.slice(0, 24)}…」を、タスク管理に追加しました`
+        : `${done.size}件を、タスク管理に追加しました`)
     } catch (e) {
       setNotice(`追加に失敗しました: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
@@ -191,7 +194,7 @@ export function MtgWrapupSection({ period, label }: { period: string; label: str
           <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-bold text-sky-900">タスク候補（{wrapup.tasks.length}件）</p>
-              <button className="btn-primary text-xs" onClick={addTasks} disabled={adding || selectedCount === 0}>
+              <button className="btn-primary text-xs" onClick={() => addTasks()} disabled={adding || selectedCount === 0}>
                 {adding ? '追加中…' : `選んだ${selectedCount}件を、タスク管理に追加`}
               </button>
             </div>
@@ -218,7 +221,7 @@ export function MtgWrapupSection({ period, label }: { period: string; label: str
                       </span>
                     </label>
                     {!t.added && (
-                      <div className="mt-2 grid grid-cols-1 gap-2 pl-6 sm:grid-cols-2">
+                      <div className="mt-2 grid grid-cols-1 gap-2 pl-6 sm:grid-cols-[1fr_1fr_auto]">
                         <select
                           className="input h-9 py-0 text-sm"
                           value={assigneeIds[i] ?? ''}
@@ -233,6 +236,15 @@ export function MtgWrapupSection({ period, label }: { period: string; label: str
                           value={dueDates[i] ?? ''}
                           onChange={e => setDueDates(prev => ({ ...prev, [i]: e.target.value }))}
                         />
+                        {/* この1件だけを、すぐタスクカードにする */}
+                        <button
+                          type="button"
+                          className="btn-secondary h-9 whitespace-nowrap text-sm font-semibold"
+                          disabled={adding}
+                          onClick={() => addTasks(i)}
+                        >
+                          ＋ タスクにする
+                        </button>
                       </div>
                     )}
                   </li>
