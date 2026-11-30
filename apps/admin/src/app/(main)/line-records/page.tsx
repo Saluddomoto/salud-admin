@@ -179,7 +179,8 @@ function GroupDetail({ group, customers, projects, onLinked }: {
   projects: DbProject[]
   onLinked: () => void
 }) {
-  const [tab, setTab] = useState<'summary' | 'log'>('summary')
+  // グループを選んだら、まず会話の履歴（会話ログ）を表示する。要約は、もう一方のタブ
+  const [tab, setTab] = useState<'summary' | 'log'>('log')
   const [messages, setMessages] = useState<DbLineGroupLogMessage[] | null>(null)
   const [summaries, setSummaries] = useState<DbLineGroupSummary[] | null>(null)
   const [query, setQuery] = useState('')
@@ -282,7 +283,7 @@ function GroupDetail({ group, customers, projects, onLinked }: {
       {linkError && <p className="text-xs text-rose-600">{linkError}</p>}
 
       <div className="inline-flex w-fit rounded-lg border border-slate-200 p-1">
-        {([['summary', '要約'], ['log', '会話ログ']] as const).map(([key, label]) => (
+        {([['log', '会話ログ（履歴）'], ['summary', '要約']] as const).map(([key, label]) => (
           <button key={key} type="button" onClick={() => setTab(key)}
             className={`rounded-md px-4 py-1 text-sm font-medium transition-colors ${tab === key ? 'bg-brand-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}>
             {label}
