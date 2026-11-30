@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Modal } from '@/components/Modal'
+import { MtgWrapupSection } from '@/components/monthly-reports/MtgWrapupSection'
 import { useAuth } from '@/hooks/useAuth'
 import {
   fetchMyProfile, fetchExecutiveProfiles, fetchMonthlyReports, upsertMonthlyReport, fetchTasks, deleteTask,
@@ -699,6 +700,9 @@ export default function MonthlyReportsPage() {
           </div>
         )}
       </div>
+
+      {/* 月末MTGのあとの整理（AI）: 議事録＋月報 → 分析・決定事項・課題・タスク候補 */}
+      {isExecutive && <MtgWrapupSection period={period} label={`${y}年${m}月`} />}
 
       <Modal title="月末MTG 議事録・録画を追加" open={mtgModalOpen} onClose={() => setMtgModalOpen(false)}>
         <form onSubmit={handleAddMtgNote} className="space-y-4">

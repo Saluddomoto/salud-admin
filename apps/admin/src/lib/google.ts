@@ -374,3 +374,30 @@ Content-Type: application/pdf
   if (!up.ok) throw new Error(`drive upload failed: ${up.status} ${await up.text()}`)
   return up.json()
 }
+
+/**
+ * Google ドキュメントのURLから本文（テキスト）を読む。連携済みメンバーのトークンを順に試す。
+ * 読めなかった場合（共有されていない・ドキュメントではないURLなど）は、理由つきで例外を投げる。
+ * ※ タブ機能のあるドキュメントは、先頭のタブのみ（Drive の export の仕様）。
+ */
+export async function readGoogleDocText(url: string): Promise<string> {
+  const id = url.match(/\/document\/d\/([A-Za-z0-9_-]+)/)?.[1]
+  if (!id) throw new Error('Googleドキュメントのリンクではありません')
+
+  const admin = createAdminClient()
+  const { data: conns } = await admin.from('google_calendar_connections').select('refresh_token')
+  if (!conns || conns.length === 0) throw new Error('Google連携が設定されていません')
+
+  let lastError = ''
+  for (const conn of conns) {
+    try {
+      const token = await accessTokenFor(conn.refresh_token)
+      const text = await exportDocText(id, token)
+      if (text.trim()) return text
+      lastError = 'ドキュメントが空でした'
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : String(e)
+    }
+  }
+  throw new Error(`ドキュメントを読めませんでした（共有設定をご確認ください）: ${lastError.slice(0, 120)}`)
+}

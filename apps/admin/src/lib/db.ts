@@ -2157,3 +2157,40 @@ export async function getLineAttachmentUrl(path: string, downloadName?: string):
   if (error || !data) return null
   return data.signedUrl
 }
+
+/* ─── 月末MTG後の整理（AI: 分析・決定事項・課題・タスク候補）───────── */
+export type DbMtgWrapupTask = {
+  title: string
+  assignee: string | null
+  dueDate: string | null
+  priority: 'high' | 'medium' | 'low'
+  note: string
+  added: boolean // タスク管理に追加済みか
+}
+
+export type DbMtgWrapup = {
+  period: string
+  overview: string | null
+  decisions: string[]
+  issues: string[]
+  tasks: DbMtgWrapupTask[]
+  sources: { title: string; status: string }[]
+  updated_at: string
+}
+
+export async function fetchMtgWrapup(period: string): Promise<DbMtgWrapup | null> {
+  const { data, error } = await db()
+    .from('monthly_mtg_wrapups')
+    .select('period, overview, decisions, issues, tasks, sources, updated_at')
+    .eq('period', period)
+    .maybeSingle()
+  if (error) throw error
+  return (data as DbMtgWrapup | null) ?? null
+}
+
+// タスク候補の「追加済み」の印などを保存する
+export async function updateMtgWrapupTasks(period: string, tasks: DbMtgWrapupTask[]) {
+  const { data, error } = await db().from('monthly_mtg_wrapups').update({ tasks }).eq('period', period).select('period')
+  if (error) throw error
+  if (!data || data.length === 0) throw new Error('更新できませんでした（権限がない可能性があります）')
+}

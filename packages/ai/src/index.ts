@@ -22,6 +22,7 @@ export { trackUsage, type UsageTotals } from './usage'
 export { sortHearingMemo, type MemoProposal, type MemoTarget } from './hearing-memo'
 export { classifyLineMessageForTask, type LineTaskCandidate } from './line-task'
 export { summarizeMonthlyReports, type MonthlyReportPerson, type MonthlyReportSummary } from './monthly-report-summary'
+export { wrapUpMonthlyMeeting, type MtgMinutes, type MtgWrapup, type MtgWrapupTask } from './mtg-wrapup'
 export { summarizeLineGroup, type LineGroupMessage, type LineGroupSummary } from './line-group-summary'
 export { summarizeAnnualReports, type AnnualReportPerson, type AnnualReportSummary } from './annual-report-summary'
 export {
