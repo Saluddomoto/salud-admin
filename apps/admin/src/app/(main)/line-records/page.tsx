@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { FilesTab } from '@/components/line-records/FilesTab'
 import {
   fetchLineGroups, fetchLineGroupStats, fetchLineGroupMessages, fetchLineGroupSummaries,
   updateLineGroupLink, getLineAttachmentUrl, fetchCustomers, fetchProjects,
@@ -180,7 +181,7 @@ function GroupDetail({ group, customers, projects, onLinked }: {
   onLinked: () => void
 }) {
   // グループを選んだら、まず会話の履歴（会話ログ）を表示する。要約は、もう一方のタブ
-  const [tab, setTab] = useState<'summary' | 'log'>('log')
+  const [tab, setTab] = useState<'summary' | 'log' | 'files'>('log')
   const [messages, setMessages] = useState<DbLineGroupLogMessage[] | null>(null)
   const [summaries, setSummaries] = useState<DbLineGroupSummary[] | null>(null)
   const [query, setQuery] = useState('')
@@ -283,7 +284,7 @@ function GroupDetail({ group, customers, projects, onLinked }: {
       {linkError && <p className="text-xs text-rose-600">{linkError}</p>}
 
       <div className="inline-flex w-fit rounded-lg border border-slate-200 p-1">
-        {([['log', '会話ログ（履歴）'], ['summary', '要約']] as const).map(([key, label]) => (
+        {([['log', '会話ログ（履歴）'], ['files', `資料（${(messages ?? []).filter(m => m.attachment_path).length}）`], ['summary', '要約']] as const).map(([key, label]) => (
           <button key={key} type="button" onClick={() => setTab(key)}
             className={`rounded-md px-4 py-1 text-sm font-medium transition-colors ${tab === key ? 'bg-brand-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}>
             {label}
@@ -318,6 +319,8 @@ function GroupDetail({ group, customers, projects, onLinked }: {
           ))}
         </div>
       )}
+
+      {tab === 'files' && <FilesTab messages={messages} groupName={group.group_name ?? 'LINEグループ'} />}
 
       {tab === 'log' && (
         <div className="flex flex-col gap-3">

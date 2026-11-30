@@ -2194,3 +2194,10 @@ export async function updateMtgWrapupTasks(period: string, tasks: DbMtgWrapupTas
   if (error) throw error
   if (!data || data.length === 0) throw new Error('更新できませんでした（権限がない可能性があります）')
 }
+
+// 保存したLINEの画像・ファイルの本体（Blob）を取得する（ZIPでまとめてダウンロードするときに使う）
+export async function downloadLineAttachmentBlob(path: string): Promise<Blob | null> {
+  const { data, error } = await db().storage.from('line-attachments').download(path)
+  if (error || !data) return null
+  return data
+}
