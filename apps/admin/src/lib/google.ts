@@ -84,7 +84,7 @@ function toJst(ms: number): { date: string; time: string } {
 }
 
 /** 接続済みメンバー全員のカレンダーを events へ同期する */
-export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promise<{ synced: number; skipped: number }> {
+export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promise<{ synced: number; skipped: number; errors: string[] }> {
   const admin = createAdminClient()
   const { data: conns } = await admin
     .from('google_calendar_connections')
@@ -108,6 +108,7 @@ export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promi
   )
 
   let synced = 0, skipped = 0
+  const errors: string[] = [] // 接続ごとの失敗理由（定期実行の応答に残して、原因を追えるようにする）
   const now = Date.now()
 
   for (const conn of conns ?? []) {
@@ -176,9 +177,10 @@ export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promi
       synced++
     } catch (e) {
       console.error(`google sync failed for user ${conn.user_id}`, e)
+      errors.push(e instanceof Error ? e.message : String(e))
     }
   }
-  return { synced, skipped }
+  return { synced, skipped, errors }
 }
 
 type DriveFile = { id: string; name: string; createdTime?: string }

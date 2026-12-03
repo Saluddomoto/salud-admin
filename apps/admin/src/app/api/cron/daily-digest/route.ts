@@ -32,8 +32,13 @@ export async function GET(req: Request) {
   }
 
   // 配信前に Google カレンダーを最新化（失敗しても配信は続行）
+  // 結果は、定期実行の応答に残す（失敗しても配信は続行するが、原因は後から追える）
+  let googleSync: { synced?: number; errors?: string[] } | { skipped: string } = { skipped: 'GOOGLE_CLIENT_ID 未設定' }
   if (process.env.GOOGLE_CLIENT_ID) {
-    await syncGoogleCalendars({ force: true }).catch(e => console.error('digest: google sync failed', e))
+    googleSync = await syncGoogleCalendars({ force: true }).catch(e => {
+      console.error('digest: google sync failed', e)
+      return { errors: [e instanceof Error ? e.message : String(e)] }
+    })
   }
 
   const admin = createAdminClient()
@@ -98,5 +103,5 @@ export async function GET(req: Request) {
     }
   }
 
-  return NextResponse.json({ ok: true, sent, members: members?.length ?? 0 })
+  return NextResponse.json({ ok: true, sent, members: members?.length ?? 0, googleSync })
 }
