@@ -1973,6 +1973,42 @@ export async function fetchPartnerAgencies(): Promise<DbPartnerAgency[]> {
   return (data ?? []) as unknown as DbPartnerAgency[]
 }
 
+/* ─── Webフォームの問い合わせ＋流入情報（WordPress → /api/inquiries/ingest で保存。画面は閲覧とメモのみ）─── */
+export type DbWebInquiry = {
+  id: string
+  received_at: string
+  form_id: number | null
+  form_title: string | null
+  page_url: string | null
+  company_name: string | null
+  contact_person: string | null
+  email: string | null
+  phone: string | null
+  business: string | null
+  message: string | null
+  landing: string | null
+  referrer: string | null
+  utm: string | null
+  search_terms: string | null
+  pages_viewed: string | null
+  channel: 'direct' | 'search' | 'ai' | 'sns' | 'ad' | 'referral' | 'internal'
+  note: string | null
+}
+
+export async function fetchWebInquiries(): Promise<DbWebInquiry[]> {
+  const { data, error } = await db()
+    .from('web_inquiries')
+    .select('id, received_at, form_id, form_title, page_url, company_name, contact_person, email, phone, business, message, landing, referrer, utm, search_terms, pages_viewed, channel, note')
+    .order('received_at', { ascending: false })
+  if (error) throw error
+  return (data ?? []) as DbWebInquiry[]
+}
+
+export async function updateWebInquiryNote(id: string, note: string) {
+  const { error } = await db().from('web_inquiries').update({ note: note.trim() || null }).eq('id', id)
+  if (error) throw error
+}
+
 export async function insertPartnerAgency(input: {
   company_name: string
   contact_person: string | null
