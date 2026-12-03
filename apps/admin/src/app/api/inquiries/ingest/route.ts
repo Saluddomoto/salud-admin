@@ -71,7 +71,8 @@ export async function POST(req: Request) {
     email: pick(fields, /e-?mail|メール/i),
     phone: pick(fields, /tel|phone|電話/i),
     business: pick(fields, /business|商材|product/i),
-    message: pick(fields, /message|content|相談|内容|comment/i),
+    // お問い合わせフォームは「business-content（事業内容）」と「textarea（ご相談内容）」があるため、事業内容を相談内容に取り違えない
+    message: pick(fields, /message|相談|comment|textarea/i) ?? pick(fields, /^(?!.*business).*(content|内容)/i),
     landing,
     referrer,
     utm,
