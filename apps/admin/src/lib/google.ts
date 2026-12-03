@@ -130,7 +130,7 @@ export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promi
         `${CAL_API}/calendars/${encodeURIComponent(conn.calendar_id!)}/events?${params}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )
-      if (!res.ok) throw new Error(`events.list failed: ${res.status}`)
+      if (!res.ok) throw new Error(`events.list failed: ${res.status} ${(await res.text()).replace(/\s+/g, ' ').slice(0, 240)}`)
       const items = ((await res.json()).items ?? []) as GoogleEvent[]
 
       const rows = []
@@ -248,7 +248,7 @@ export async function syncGoogleMeetMinutes(opts: { force?: boolean } = {}): Pro
         pageSize: '25',
       })
       const res = await fetch(`${DRIVE_API}/files?${params}`, { headers: { Authorization: `Bearer ${token}` } })
-      if (!res.ok) throw new Error(`drive files.list failed: ${res.status}`)
+      if (!res.ok) throw new Error(`drive files.list failed: ${res.status} ${(await res.text()).replace(/\s+/g, ' ').slice(0, 240)}`)
       const files = ((await res.json()).files ?? []) as DriveFile[]
       checked += files.length
 
