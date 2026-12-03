@@ -3,6 +3,11 @@
 // プライバシー方針: 選択されたカレンダー以外は読まない。
 import { createAdminClient } from '@/lib/supabase-admin'
 
+// Google への通信は、結果を保存しない（使い回さない）。Next.js 14 は、通信結果を自動で保存するため、
+// cron経由では、トークン発行の結果が使い回され、期限切れのトークンで 401 になっていた。
+const gfetch = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
+  fetch(input, { ...init, cache: 'no-store' })
+
 const TOKEN_URL  = 'https://oauth2.googleapis.com/token'
 const CAL_API    = 'https://www.googleapis.com/calendar/v3'
 const DRIVE_API  = 'https://www.googleapis.com/drive/v3'
@@ -27,7 +32,7 @@ export function googleAuthUrl(state: string): string {
 }
 
 export async function exchangeCode(code: string): Promise<{ refresh_token?: string }> {
-  const res = await fetch(TOKEN_URL, {
+  const res = await gfetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -43,7 +48,7 @@ export async function exchangeCode(code: string): Promise<{ refresh_token?: stri
 }
 
 async function accessTokenFor(refreshToken: string): Promise<string> {
-  const res = await fetch(TOKEN_URL, {
+  const res = await gfetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -59,7 +64,7 @@ async function accessTokenFor(refreshToken: string): Promise<string> {
 
 export async function listCalendars(refreshToken: string): Promise<{ id: string; summary: string; primary?: boolean }[]> {
   const token = await accessTokenFor(refreshToken)
-  const res = await fetch(`${CAL_API}/users/me/calendarList?minAccessRole=reader`, {
+  const res = await gfetch(`${CAL_API}/users/me/calendarList?minAccessRole=reader`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   if (!res.ok) throw new Error(`calendarList failed: ${res.status}`)
@@ -126,7 +131,7 @@ export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promi
         showDeleted: 'true',
         maxResults: '250',
       })
-      const res = await fetch(
+      const res = await gfetch(
         `${CAL_API}/calendars/${encodeURIComponent(conn.calendar_id!)}/events?${params}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )
@@ -189,7 +194,7 @@ type DriveFile = { id: string; name: string; createdTime?: string }
 // 各ユーザーのマイドライブ直下にある既定フォルダ）を検索して ID を返す
 async function findMeetRecordingsFolderId(token: string): Promise<string | null> {
   const q = "name = 'Meet Recordings' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
-  const res = await fetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1`, {
+  const res = await gfetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   if (!res.ok) throw new Error(`drive folder search failed: ${res.status} ${await res.text()}`)
@@ -198,7 +203,7 @@ async function findMeetRecordingsFolderId(token: string): Promise<string | null>
 }
 
 async function exportDocText(fileId: string, token: string): Promise<string> {
-  const res = await fetch(`${DRIVE_API}/files/${fileId}/export?mimeType=text/plain`, {
+  const res = await gfetch(`${DRIVE_API}/files/${fileId}/export?mimeType=text/plain`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   if (!res.ok) throw new Error(`drive export failed: ${res.status} ${await res.text()}`)
@@ -247,7 +252,7 @@ export async function syncGoogleMeetMinutes(opts: { force?: boolean } = {}): Pro
         orderBy: 'createdTime desc',
         pageSize: '25',
       })
-      const res = await fetch(`${DRIVE_API}/files?${params}`, { headers: { Authorization: `Bearer ${token}` } })
+      const res = await gfetch(`${DRIVE_API}/files?${params}`, { headers: { Authorization: `Bearer ${token}` } })
       if (!res.ok) throw new Error(`drive files.list failed: ${res.status} ${(await res.text()).replace(/\s+/g, ' ').slice(0, 240)}`)
       const files = ((await res.json()).files ?? []) as DriveFile[]
       checked += files.length
@@ -301,13 +306,13 @@ async function findOrCreateFolder(name: string, parentId: string | null, token: 
   const esc = escapeDriveQuery(name)
   let q = `name = '${esc}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
   q += parentId ? ` and '${parentId}' in parents` : " and 'root' in parents"
-  const res = await fetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`, {
+  const res = await gfetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   if (!res.ok) throw new Error(`drive folder search failed: ${res.status} ${await res.text()}`)
   const found = (await res.json()).files?.[0]?.id as string | undefined
   if (found) return found
-  const created = await fetch(`${DRIVE_API}/files?fields=id`, {
+  const created = await gfetch(`${DRIVE_API}/files?fields=id`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -336,7 +341,7 @@ export async function uploadPdfToDrive(
 
   const esc = escapeDriveQuery(fileName)
   const q = `name = '${esc}' and '${parent}' in parents and trashed = false`
-  const list = await fetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`, {
+  const list = await gfetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   if (!list.ok) throw new Error(`drive file search failed: ${list.status} ${await list.text()}`)
@@ -368,7 +373,7 @@ Content-Type: application/pdf
   const url = existingId
     ? `${DRIVE_UPLOAD_API}/files/${existingId}?uploadType=multipart&fields=id,webViewLink`
     : `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,webViewLink`
-  const up = await fetch(url, {
+  const up = await gfetch(url, {
     method: existingId ? 'PATCH' : 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
     body,
