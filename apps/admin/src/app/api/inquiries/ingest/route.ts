@@ -34,8 +34,9 @@ function pick(fields: Record<string, unknown>, pattern: RegExp): string | null {
 }
 
 export async function POST(req: Request) {
-  const secret = process.env.INQUIRY_INGEST_SECRET
-  const given = req.headers.get('x-ingest-secret') ?? ''
+  // 環境変数の登録方法によっては末尾に改行が付くことがあるため、前後の空白は無視して比較する
+  const secret = process.env.INQUIRY_INGEST_SECRET?.trim()
+  const given = (req.headers.get('x-ingest-secret') ?? '').trim()
   if (!secret || !safeEqual(given, secret)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
