@@ -30,8 +30,9 @@ export async function fetchColumnTitles(): Promise<string[]> {
 
 /** 補助金コラムの「下書き」一覧(ゴミ箱は含まない。【架空サンプル】は除く)。ストック上限の判定とLINE通知に使う */
 export async function listColumnDrafts(): Promise<{ id: number; title: string; editUrl: string }[]> {
-  const url = `${WP_BASE}/posts?status=draft&categories=${COLUMN_CATEGORY_ID}&per_page=100&_fields=id,title`
-  const res = await fetch(url, { headers: { Authorization: authHeader(), 'User-Agent': UA, Accept: 'application/json' } })
+  // 古い結果(キャッシュ)を拾わないよう、毎回URLを変え、キャッシュも使わない
+  const url = `${WP_BASE}/posts?status=draft&categories=${COLUMN_CATEGORY_ID}&per_page=100&_fields=id,title&_=${Date.now()}`
+  const res = await fetch(url, { cache: 'no-store', headers: { Authorization: authHeader(), 'User-Agent': UA, Accept: 'application/json', 'Cache-Control': 'no-cache' } })
   if (!res.ok) throw new Error(`WordPress 下書き一覧の取得に失敗しました (${res.status}) ${(await res.text()).replace(/\s+/g, ' ').slice(0, 160)}`)
   const rows = (await res.json()) as { id: number; title: { rendered: string } }[]
   return rows

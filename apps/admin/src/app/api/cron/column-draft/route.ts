@@ -52,7 +52,8 @@ export async function GET(req: Request) {
             .catch(e => console.error('column-draft: stock reminder push failed', e))
         }
       }
-      return NextResponse.json({ ok: true, skipped: true, notified, reason: `下書きが${drafts}件あり、上限(${MAX_DRAFT_STOCK}件)に達しているため作成しませんでした` })
+      console.log('column-draft: stock reached', JSON.stringify(draftList.map(d => d.id)), 'notified', notified)
+      return NextResponse.json({ ok: true, skipped: true, notified, draftIds: draftList.map(d => d.id), reason: `下書きが${drafts}件あり、上限(${MAX_DRAFT_STOCK}件)に達しているため作成しませんでした` })
     }
   } catch (e) {
     // 件数が分からないときは作らない(安全側)
