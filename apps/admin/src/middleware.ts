@@ -5,7 +5,7 @@ import { AUTH_COOKIE_OPTIONS } from '@/lib/supabase-cookies'
 // /api/line・/api/chatwork は外部プラットフォームから、/api/cron は Vercel Cron から呼ばれる
 // /api/inquiries/ingest は salud-web.jp（WordPress）から呼ばれる
 // （それぞれ署名検証・シークレットで保護）
-const PUBLIC_PATHS = ['/login', '/forgot-password', '/api/auth', '/api/line', '/api/cron', '/api/zoom', '/api/chatwork', '/api/inquiries/ingest']
+const PUBLIC_PATHS = ['/login', '/forgot-password', '/api/auth', '/api/line', '/api/cron', '/api/zoom', '/api/chatwork', '/api/inquiries/ingest', '/api/notify']
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
