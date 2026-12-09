@@ -4,11 +4,13 @@ import {
   getLineGroupSummary,
   getLineMessageContent,
   getLineProfile,
+  linePush,
   lineReply,
   verifyLineSignature,
   type LineWebhookBody,
 } from '@salud/line'
 import { createAdminClient } from '@/lib/supabase-admin'
+import { notifyGroupToken } from '@/lib/line-notify-token'
 import { parseEventMessage } from '@/lib/line-event-parser'
 import { classifyLineMessageForTask } from '@salud/ai'
 
@@ -120,6 +122,18 @@ async function maybeCreateTaskDraft(
   }
 }
 
+// 通知専用グループ(LINE_NOTIFY_GROUP_ID)に1通送る。未設定・失敗しても、受信処理は止めない。
+async function notifyStaffGroup(text: string) {
+  const to = process.env.LINE_NOTIFY_GROUP_ID
+  const token = notifyGroupToken()
+  if (!to || !token) return
+  try {
+    await linePush(to, [{ type: 'text', text }], token)
+  } catch (e) {
+    console.error('LINE webhook: notify group failed', e)
+  }
+}
+
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
@@ -228,6 +242,9 @@ export async function POST(req: Request) {
     if (isGroup && groupId) {
       if (sourceType === 'group') await ensureLineGroup(admin, groupId, accessToken)
 
+      // 社内の通知専用グループの発言は、受信トレイにもタスク判定にも入れない
+      if (groupId === process.env.LINE_NOTIFY_GROUP_ID) continue
+
       const { data: group } = await admin
         .from('line_groups')
         .select('group_name')
@@ -299,6 +316,17 @@ export async function POST(req: Request) {
       ...(channel.account ? { line_account: channel.account } : {}),
     }).select('id').single()
     if (error) console.error('LINE webhook: insert failed', error)
+
+    // お客様からの連絡を、社内の通知専用グループに知らせる。
+    // 対象は既存の公式LINE(@388rsdlz)。補助金の窓口も対象にするときは LINE_NOTIFY_INCLUDE_HOJOKIN=1。
+    if (!channel.account || process.env.LINE_NOTIFY_INCLUDE_HOJOKIN === '1') {
+      await notifyStaffGroup([
+        '【LINE新着】お客様から連絡がありました',
+        `送信者: ${companyName ? `${companyName} ${senderName}` : senderName}`,
+        `内容: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`,
+        '受信トレイ: https://salud-admin-azure.vercel.app/inbox',
+      ].join('\n'))
+    }
 
     // グループの画像・ファイルは、本体を保存して、会話ログから開けるようにする
     if (isGroup && groupId && inserted?.id && (event.message.type === 'image' || event.message.type === 'file')) {
