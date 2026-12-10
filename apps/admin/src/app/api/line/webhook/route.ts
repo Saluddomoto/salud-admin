@@ -212,6 +212,19 @@ export async function POST(req: Request) {
 
       if (staff) {
         let reply = USAGE_REPLY
+        // 社内メンバー向けの動作確認: 「通知テスト」と送ると、通知専用グループに見本が届く（実際のお客様の連絡と同じ送信経路）
+        if (!channel.account && event.message.type === 'text' && text.trim() === '通知テスト') {
+          await notifyStaffGroup([
+            '【テスト】通知グループの動作確認です',
+            `送信者: ${staff.full_name}（社内）`,
+            '本物のお客様の連絡は、「【LINE新着】」で届きます。',
+          ].join('\n'))
+          if (event.replyToken) {
+            await lineReply(event.replyToken, [{ type: 'text', text: '通知グループにテストを送りました。届いたか確認してください。' }], accessToken)
+              .catch(e => console.error('LINE webhook: reply failed', e))
+          }
+          continue
+        }
         const parsed = event.message.type === 'text' ? parseEventMessage(text) : null
         if (parsed) {
           const { error } = await admin.from('events').insert({
@@ -324,7 +337,6 @@ export async function POST(req: Request) {
         '【LINE新着】お客様から連絡がありました',
         `送信者: ${companyName ? `${companyName} ${senderName}` : senderName}`,
         `内容: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`,
-        '受信トレイ: https://salud-admin-azure.vercel.app/inbox',
       ].join('\n'))
     }
 
