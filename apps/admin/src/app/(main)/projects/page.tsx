@@ -676,16 +676,16 @@ export default function ProjectsPage() {
                         </span>
                         <span
                           className={`badge flex-shrink-0 whitespace-nowrap px-1.5 py-0 text-[9px] leading-4 ${
-                            (p.payment_received_date || p.is_reapply)
+                            (p.support_fee != null ? p.support_fee_received_date : (p.payment_received_date || p.is_reapply))
                               ? 'bg-blue-100 text-blue-700'
                               : 'bg-red-100 text-red-700'
                           }`}
                         >
-                          {(p.payment_received_date || p.is_reapply) ? '入金済み' : '未入金'}
+                          {(p.support_fee != null ? p.support_fee_received_date : (p.payment_received_date || p.is_reapply)) ? '入金済み' : '未入金'}
                         </span>
                       </div>
                       <span className="flex-shrink-0 text-xs font-semibold text-slate-700">
-                        {formatAmount(p.applied_amount)}
+                        {formatAmount(p.support_fee ?? p.applied_amount)}
                       </span>
                     </div>
                     <Link href={`/projects/${p.id}`} onClickCapture={swallowClickAfterDrag} className="mt-0.5 block truncate text-sm font-semibold leading-tight text-slate-900 hover:text-brand-600 hover:underline">

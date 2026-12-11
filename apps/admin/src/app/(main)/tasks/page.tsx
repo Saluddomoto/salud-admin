@@ -480,6 +480,17 @@ export default function TasksPage() {
                         <p className={`min-w-0 truncate text-base font-medium ${t.status === 'done' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
                           {t.title}
                         </p>
+                        {t.due_date && (() => {
+                          const overdue = t.status !== 'done' && t.due_date < toISODate(new Date())
+                          return (
+                            <span
+                              title={overdue ? '期限超過' : '期限'}
+                              className={`flex-shrink-0 whitespace-nowrap text-sm ${overdue ? 'font-medium text-rose-600' : 'text-slate-400'}`}
+                            >
+                              〆{formatDate(t.due_date)}
+                            </span>
+                          )
+                        })()}
                         <div className="flex flex-shrink-0 items-center gap-0.5">
                           <button
                             onClick={e => { e.stopPropagation(); moveOrder(items, idx, -1) }}
