@@ -92,13 +92,16 @@ export default function ProjectDetailPage() {
       ? (f.get('base_fee_other') ? Number(f.get('base_fee_other')) * 10_000 : null)
       : (f.get('base_fee') ? Number(f.get('base_fee')) : null)
     try {
-      let customerId = (f.get('customer_id') as string) || null
-      const directName = (f.get('customer_name_direct') as string)?.trim()
-      if (!customerId && directName) {
-        customerId = await insertCustomer({
-          company_name: directName, industry: '', employee_count: null,
-          status: 'prospect', phone: '', address: '', contact_name: '',
-        })
+      let customerId: string | null = null
+      const typedName = ((f.get('customer_name') as string) ?? '').trim()
+      if (typedName) {
+        const hit = customers.find(c => c.company_name === typedName)
+        customerId = hit
+          ? hit.id
+          : await insertCustomer({
+              company_name: typedName, industry: '', employee_count: null,
+              status: 'prospect', phone: '', address: '', contact_name: '',
+            })
       }
       await updateProject(id, {
         title:             f.get('title') as string,
@@ -466,14 +469,14 @@ export default function ProjectDetailPage() {
             ) : null}
             <div className="sm:col-span-2">
               <label className="mb-1.5 block text-sm font-medium text-slate-700">顧客</label>
-              <select name="customer_id" className="input" defaultValue={project.customer_id ?? ''}>
-                <option value="">未設定</option>
-                {customers.map(c => <option key={c.id} value={c.id}>{c.company_name}</option>)}
-              </select>
               <input
-                name="customer_name_direct" className="input mt-2"
-                placeholder="顧客名を直接入力（登録済みにない場合は新規顧客として登録）"
+                name="customer_name" list="customer-options" className="input" autoComplete="off"
+                defaultValue={project.customers?.company_name ?? ''}
+                placeholder="顧客名を入力（登録済みなら候補から選択、なければ新規顧客として登録）"
               />
+              <datalist id="customer-options">
+                {customers.map(c => <option key={c.id} value={c.company_name} />)}
+              </datalist>
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1.5 block text-sm font-medium text-slate-700">契約主体</label>

@@ -104,7 +104,6 @@ export default function ProjectsPage() {
   const [subsidyChoice, setSubsidyChoice] = useState(SUBSIDY_NAMES[0]!)
   const [agencyChoice, setAgencyChoice] = useState('')
   const [referralChoice, setReferralChoice] = useState(defaultReferralBase(SUBSIDY_NAMES[0]!))
-  const [customerChoice, setCustomerChoice] = useState('')
   const [projectType, setProjectType] = useState<'subsidy' | 'web'>('subsidy')
   const [typeFilter, setTypeFilter] = useState<'all' | 'subsidy' | 'web'>('all')
   const [view, setView] = useState<'progress' | 'result_report' | 'zestas_billing'>('progress')
@@ -156,27 +155,16 @@ export default function ProjectsPage() {
       ? (f.get('base_fee_other') ? Number(f.get('base_fee_other')) * 10_000 : null)
       : (f.get('base_fee') ? Number(f.get('base_fee')) : null)
     try {
-      let customerId = (f.get('customer_id') as string) || null
-      const directName = (f.get('customer_name_direct') as string)?.trim()
-      if (!customerId && directName) {
-        customerId = await insertCustomer({
-          company_name: directName, industry: '', employee_count: null,
-          status: 'prospect', phone: '', address: '', contact_name: '',
-        })
-      }
-      if (customerChoice === '__other__') {
-        const freeName = (f.get('customer_name_other') as string)?.trim()
-        if (freeName) {
-          customerId = await insertCustomer({
-            company_name: freeName,
-            industry: '',
-            employee_count: null,
-            status: 'prospect',
-            phone: '',
-            address: '',
-            contact_name: '',
-          })
-        }
+      let customerId: string | null = null
+      const typedName = ((f.get('customer_name') as string) ?? '').trim()
+      if (typedName) {
+        const hit = customers.find(c => c.company_name === typedName)
+        customerId = hit
+          ? hit.id
+          : await insertCustomer({
+              company_name: typedName, industry: '', employee_count: null,
+              status: 'prospect', phone: '', address: '', contact_name: '',
+            })
       }
       await insertProject({
         title:             f.get('title') as string,
@@ -214,7 +202,6 @@ export default function ProjectsPage() {
       setAgencyChoice('')
       setProjectType('subsidy')
       setBaseFeeChoice('')
-      setCustomerChoice('')
       load()
     } catch {
       setError('保存に失敗しました')
@@ -822,28 +809,14 @@ export default function ProjectsPage() {
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">顧客</label>
-              <select
-                name={customerChoice === '__other__' ? undefined : 'customer_id'}
-                className="input"
-                value={customerChoice}
-                onChange={e => setCustomerChoice(e.target.value)}
-              >
-                <option value="">未設定（あとで紐付け可）</option>
-                {customers.map(c => <option key={c.id} value={c.id}>{c.company_name}</option>)}
-                <option value="__other__">その他（自由入力・新規顧客として登録）</option>
-              </select>
-              {customerChoice === '' && (
-                <input
-                name="customer_name_direct" className="input mt-2"
-                placeholder="顧客名を直接入力（登録済みにない場合は新規顧客として登録）"
+              <input
+                name="customer_name" list="customer-options" className="input" autoComplete="off"
+                defaultValue={''}
+                placeholder="顧客名を入力（登録済みなら候補から選択、なければ新規顧客として登録）"
               />
-              )}
-              {customerChoice === '__other__' && (
-                <input
-                  name="customer_name_other" required className="input mt-2"
-                  placeholder="顧客名（会社名）を入力"
-                />
-              )}
+              <datalist id="customer-options">
+                {customers.map(c => <option key={c.id} value={c.company_name} />)}
+              </datalist>
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">社内担当1</label>
