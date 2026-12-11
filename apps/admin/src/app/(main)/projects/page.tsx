@@ -499,7 +499,7 @@ export default function ProjectsPage() {
                       </span>
                     </div>
                     <Link href={`/projects/${p.id}`} onClickCapture={swallowClickAfterDrag} className="mt-0.5 block truncate text-sm font-semibold leading-tight text-slate-900 hover:text-brand-600 hover:underline">
-                      {p.customers?.company_name ?? '—'}
+                      {p.customers?.company_name ?? (p.title || '—')}
                     </Link>
                     <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] text-slate-400">
                       <span className="min-w-0 truncate">
@@ -693,7 +693,7 @@ export default function ProjectsPage() {
                       </span>
                     </div>
                     <Link href={`/projects/${p.id}`} onClickCapture={swallowClickAfterDrag} className="mt-0.5 block truncate text-sm font-semibold leading-tight text-slate-900 hover:text-brand-600 hover:underline">
-                      {p.customers?.company_name ?? '—'}
+                      {p.customers?.company_name ?? (p.title || '—')}
                     </Link>
                     <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] text-slate-400">
                       <span className="min-w-0 truncate">

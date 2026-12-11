@@ -259,7 +259,7 @@ export default function ProjectDetailPage() {
               <dd>
                 {project.customer_id ? (
                   <Link href={`/customers/${project.customer_id}`} className="font-medium text-brand-600 hover:underline">
-                    {project.customers?.company_name ?? '—'}
+                    {project.customers?.company_name ?? (project.title || '—')}
                   </Link>
                 ) : (
                   <span className="text-slate-400">未設定<span className="ml-1 text-xs">（編集から紐付け可）</span></span>
