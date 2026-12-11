@@ -73,6 +73,7 @@ export type DbProject = {
   agency_id: string | null
   agency_name_manual: string | null
   referral_none: boolean
+  is_reapply: boolean
   referral_fee: number | null
   success_fee_received_date: string | null
   referral_base_paid_date: string | null
@@ -450,6 +451,7 @@ export async function insertProject(input: {
   agency_id?: string | null
   agency_name_manual?: string | null
   referral_none?: boolean
+  is_reapply?: boolean
   referral_fee?: number | null
   success_fee_rate?: number | null
   web_fee_excl_tax?: number | null
@@ -518,6 +520,7 @@ export async function updateProject(id: string, input: {
   agency_id?: string | null
   agency_name_manual?: string | null
   referral_none?: boolean
+  is_reapply?: boolean
   referral_fee?: number | null
   success_fee_rate?: number | null
   web_fee_excl_tax?: number | null

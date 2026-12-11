@@ -103,6 +103,7 @@ export default function ProjectDetailPage() {
               status: 'prospect', phone: '', address: '', contact_name: '',
             })
       }
+      const isReapply = f.get('is_reapply') === 'on'
       await updateProject(id, {
         title:             f.get('title') as string,
         project_type:      projectType,
@@ -110,17 +111,18 @@ export default function ProjectDetailPage() {
         customer_id:       customerId,
         applied_amount:    projectType === 'web' ? null : (f.get('amount') ? Number(f.get('amount')) * 10_000 : null),
         subsidy_amount:    projectType === 'web' ? null : (f.get('subsidy_amount') ? Number(f.get('subsidy_amount')) * 10_000 : null),
-        base_fee:          projectType === 'web' ? null : baseFee,
+        base_fee:          projectType === 'web' ? null : (isReapply ? 0 : baseFee),
         success_fee_rate:  projectType === 'web' ? null : (f.get('success_fee_rate') ? Number(f.get('success_fee_rate')) : null),
         web_fee_excl_tax:  projectType === 'web' ? (f.get('web_fee_excl_tax') ? Number(f.get('web_fee_excl_tax')) : null) : null,
         payment_due_date:      (f.get('payment_due_date') as string) || null,
-        payment_received_date: (f.get('payment_received_date') as string) || null,
+        payment_received_date: (f.get('payment_received_date') as string) || (isReapply ? new Date().toISOString().slice(0, 10) : null),
         success_fee_received_date: projectType === 'web' ? null : (f.get('success_fee_received_date') as string) || null,
         deadline:          projectType === 'web' ? null : (f.get('deadline') as string) || null,
         result_at:         projectType === 'web' ? null : (f.get('result_at') as string) || null,
         notes:             (f.get('notes') as string) || null,
         homepage_url:      (f.get('homepage_url') as string)?.trim() || null,
         referral_none:     f.get('referral_none') === 'on',
+        is_reapply:        isReapply,
         agency_id:         agencyChoice && agencyChoice !== '__manual__' ? agencyChoice : null,
         agency_name_manual: agencyChoice === '__manual__' ? ((f.get('agency_name_manual') as string)?.trim() || null) : null,
         referral_fee:      f.get('referral_fee') ? Number(f.get('referral_fee')) : null,
@@ -440,6 +442,15 @@ export default function ProjectDetailPage() {
                   defaultChecked={project.referral_none}
                 />
                 紹介料なし（紹介元は記録するが、紹介料は発生しない）
+              </label>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox" name="is_reapply" className="h-4 w-4 rounded border-slate-300"
+                  defaultChecked={project.is_reapply}
+                />
+                再申請（基本料金なし・費用ゼロで入金済み扱い）
               </label>
             </div>
             <div>

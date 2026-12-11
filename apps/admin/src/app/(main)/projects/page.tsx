@@ -166,6 +166,7 @@ export default function ProjectsPage() {
               status: 'prospect', phone: '', address: '', contact_name: '',
             })
       }
+      const isReapply = f.get('is_reapply') === 'on'
       await insertProject({
         title:             f.get('title') as string,
         project_type:      projectType,
@@ -177,13 +178,14 @@ export default function ProjectsPage() {
         customer_id:       customerId,
         applied_amount:    projectType === 'web' ? null : (f.get('amount') ? Number(f.get('amount')) * 10_000 : null),
         deadline:          projectType === 'web' ? null : (f.get('deadline') as string) || null,
-        base_fee:          projectType === 'web' ? null : baseFee,
+        base_fee:          projectType === 'web' ? null : (isReapply ? 0 : baseFee),
         success_fee_rate:  projectType === 'web' ? null : (f.get('success_fee_rate') ? Number(f.get('success_fee_rate')) : null),
         web_fee_excl_tax:  projectType === 'web' ? (f.get('web_fee_excl_tax') ? Number(f.get('web_fee_excl_tax')) : null) : null,
         payment_due_date:  projectType === 'web' ? (f.get('payment_due_date') as string) || null : null,
         homepage_url:      (f.get('homepage_url') as string)?.trim() || null,
         notes:             (f.get('notes') as string)?.trim() || null,
         referral_none:     f.get('referral_none') === 'on',
+        is_reapply:        isReapply,
         agency_id:         agencyChoice && agencyChoice !== '__manual__' ? agencyChoice : null,
         agency_name_manual: agencyChoice === '__manual__' ? ((f.get('agency_name_manual') as string)?.trim() || null) : null,
         referral_fee:      f.get('referral_fee') ? Number(f.get('referral_fee')) : null,
@@ -478,12 +480,12 @@ export default function ProjectsPage() {
                         )}
                         <span
                           className={`badge flex-shrink-0 whitespace-nowrap px-1.5 py-0 text-[9px] leading-4 ${
-                            p.payment_received_date
+                            (p.payment_received_date || p.is_reapply)
                               ? 'bg-blue-100 text-blue-700'
                               : 'bg-red-100 text-red-700'
                           }`}
                         >
-                          {p.payment_received_date ? '入金済み' : '未入金'}
+                          {(p.payment_received_date || p.is_reapply) ? '入金済み' : '未入金'}
                         </span>
                       </div>
                       <span className="flex-shrink-0 text-xs font-semibold text-slate-700">
@@ -674,12 +676,12 @@ export default function ProjectsPage() {
                         </span>
                         <span
                           className={`badge flex-shrink-0 whitespace-nowrap px-1.5 py-0 text-[9px] leading-4 ${
-                            p.payment_received_date
+                            (p.payment_received_date || p.is_reapply)
                               ? 'bg-blue-100 text-blue-700'
                               : 'bg-red-100 text-red-700'
                           }`}
                         >
-                          {p.payment_received_date ? '入金済み' : '未入金'}
+                          {(p.payment_received_date || p.is_reapply) ? '入金済み' : '未入金'}
                         </span>
                       </div>
                       <span className="flex-shrink-0 text-xs font-semibold text-slate-700">
@@ -770,6 +772,15 @@ export default function ProjectsPage() {
                   defaultChecked={false}
                 />
                 紹介料なし（紹介元は記録するが、紹介料は発生しない）
+              </label>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox" name="is_reapply" className="h-4 w-4 rounded border-slate-300"
+                  defaultChecked={false}
+                />
+                再申請（基本料金なし・費用ゼロで入金済み扱い）
               </label>
             </div>
             <div>
