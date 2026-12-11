@@ -140,7 +140,7 @@ export default function DashboardPage() {
   const withForecastByLine = sumRowsByBusinessLine(thisYearRevenueRows)
 
   const alerts = active
-    .filter(p => p.deadline && daysUntil(p.deadline, today) >= 0 && daysUntil(p.deadline, today) <= 14)
+    .filter(p => p.status !== 'submitted' && p.deadline && daysUntil(p.deadline, today) >= 0 && daysUntil(p.deadline, today) <= 14)
     .sort((a, b) => (a.deadline ?? '').localeCompare(b.deadline ?? ''))
     .slice(0, 5)
 
