@@ -10,7 +10,7 @@ import { TaxAmountInput } from '@/components/TaxAmountInput'
 import { useAuth } from '@/hooks/useAuth'
 import {
   deleteProject, fetchProject, fetchTasksByProject, fetchCustomers, fetchPartnerAgencies, fetchProfiles, insertTask,
-  updateProject, updateProjectStatus, updateTaskStatus,
+  updateProject, insertCustomer, updateProjectStatus, updateTaskStatus,
   SUPPORT_ITEMS, formatAmount, referralText, agencyLabel, defaultReferralBase, type DbProject, type DbTask, type DbCustomer, type DbProfile, type DbPartnerAgency,
 } from '@/lib/db'
 
@@ -92,11 +92,19 @@ export default function ProjectDetailPage() {
       ? (f.get('base_fee_other') ? Number(f.get('base_fee_other')) * 10_000 : null)
       : (f.get('base_fee') ? Number(f.get('base_fee')) : null)
     try {
+      let customerId = (f.get('customer_id') as string) || null
+      const directName = (f.get('customer_name_direct') as string)?.trim()
+      if (!customerId && directName) {
+        customerId = await insertCustomer({
+          company_name: directName, industry: '', employee_count: null,
+          status: 'prospect', phone: '', address: '', contact_name: '',
+        })
+      }
       await updateProject(id, {
         title:             f.get('title') as string,
         project_type:      projectType,
         subsidy_name:      projectType === 'web' ? null : subsidyName,
-        customer_id:       (f.get('customer_id') as string) || null,
+        customer_id:       customerId,
         applied_amount:    projectType === 'web' ? null : (f.get('amount') ? Number(f.get('amount')) * 10_000 : null),
         subsidy_amount:    projectType === 'web' ? null : (f.get('subsidy_amount') ? Number(f.get('subsidy_amount')) * 10_000 : null),
         base_fee:          projectType === 'web' ? null : baseFee,
@@ -259,7 +267,7 @@ export default function ProjectDetailPage() {
               <dd>
                 {project.customer_id ? (
                   <Link href={`/customers/${project.customer_id}`} className="font-medium text-brand-600 hover:underline">
-                    {project.customers?.company_name ?? (project.title || '—')}
+                    {project.customers?.company_name ?? '—'}
                   </Link>
                 ) : (
                   <span className="text-slate-400">未設定<span className="ml-1 text-xs">（編集から紐付け可）</span></span>
@@ -462,6 +470,10 @@ export default function ProjectDetailPage() {
                 <option value="">未設定</option>
                 {customers.map(c => <option key={c.id} value={c.id}>{c.company_name}</option>)}
               </select>
+              <input
+                name="customer_name_direct" className="input mt-2"
+                placeholder="顧客名を直接入力（登録済みにない場合は新規顧客として登録）"
+              />
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1.5 block text-sm font-medium text-slate-700">契約主体</label>

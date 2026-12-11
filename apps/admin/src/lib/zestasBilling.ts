@@ -38,7 +38,7 @@ export function buildZestasBillingItems(projects: DbProject[]): ZestasBillingIte
   const items: ZestasBillingItem[] = []
   for (const p of projects) {
     if (p.contract_entity !== 'zestas' || p.status === 'lost' || p.status === 'rejected') continue
-    const customerName = p.customers?.company_name ?? (p.title || '（顧客未設定）')
+    const customerName = p.customers?.company_name ?? '（顧客未設定）'
     const subsidyName = p.project_type === 'web' ? 'WEB制作' : (p.subsidy_name ?? 'その他')
 
     const base = (p.project_type === 'web' ? p.web_fee_excl_tax : p.base_fee) ?? 0

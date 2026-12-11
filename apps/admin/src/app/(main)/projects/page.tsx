@@ -157,6 +157,13 @@ export default function ProjectsPage() {
       : (f.get('base_fee') ? Number(f.get('base_fee')) : null)
     try {
       let customerId = (f.get('customer_id') as string) || null
+      const directName = (f.get('customer_name_direct') as string)?.trim()
+      if (!customerId && directName) {
+        customerId = await insertCustomer({
+          company_name: directName, industry: '', employee_count: null,
+          status: 'prospect', phone: '', address: '', contact_name: '',
+        })
+      }
       if (customerChoice === '__other__') {
         const freeName = (f.get('customer_name_other') as string)?.trim()
         if (freeName) {
@@ -499,7 +506,7 @@ export default function ProjectsPage() {
                       </span>
                     </div>
                     <Link href={`/projects/${p.id}`} onClickCapture={swallowClickAfterDrag} className="mt-0.5 block truncate text-sm font-semibold leading-tight text-slate-900 hover:text-brand-600 hover:underline">
-                      {p.customers?.company_name ?? (p.title || '—')}
+                      {p.customers?.company_name ?? '—'}
                     </Link>
                     <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] text-slate-400">
                       <span className="min-w-0 truncate">
@@ -693,7 +700,7 @@ export default function ProjectsPage() {
                       </span>
                     </div>
                     <Link href={`/projects/${p.id}`} onClickCapture={swallowClickAfterDrag} className="mt-0.5 block truncate text-sm font-semibold leading-tight text-slate-900 hover:text-brand-600 hover:underline">
-                      {p.customers?.company_name ?? (p.title || '—')}
+                      {p.customers?.company_name ?? '—'}
                     </Link>
                     <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] text-slate-400">
                       <span className="min-w-0 truncate">
@@ -825,6 +832,12 @@ export default function ProjectsPage() {
                 {customers.map(c => <option key={c.id} value={c.id}>{c.company_name}</option>)}
                 <option value="__other__">その他（自由入力・新規顧客として登録）</option>
               </select>
+              {customerChoice === '' && (
+                <input
+                name="customer_name_direct" className="input mt-2"
+                placeholder="顧客名を直接入力（登録済みにない場合は新規顧客として登録）"
+              />
+              )}
               {customerChoice === '__other__' && (
                 <input
                   name="customer_name_other" required className="input mt-2"
