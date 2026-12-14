@@ -167,7 +167,10 @@ function loadLineChannels(): LineChannel[] {
   return channels
 }
 
-// 初めて連絡してきたお客様への自動返信（@388rsdlz）
+// LINEメニューから届く定型文（これで始まるメッセージに自動返信する）
+const TEMPLATE_PHRASE = 'まず初めに、簡単なアンケートにご回答ください'
+
+// 初めて連絡してきた／定型文を送ってきたお客様への自動返信（@388rsdlz）
 const FIRST_CONTACT_REPLY = [
   'この度はご相談いただき、ありがとうございます😊',
   'ご相談内容に合わせて、適切なご案内をさせていただきます。',
@@ -327,16 +330,30 @@ export async function POST(req: Request) {
 
     if (isGroup && groupId && !companyName) companyName = groupName
 
-    // 一次返信の自動化: 既存の公式LINE(@388rsdlz)で、個人トークの「初めての連絡」にだけ
-    // アンケートのご案内を自動返信する（受信の記録を挿入する前に、先に初回かどうかを判定しておく）
-    let isFirstContact = false
+    // 一次返信の自動化: 既存の公式LINE(@388rsdlz)の個人トークで、
+    //  (a) 初めての連絡、または (b) LINEメニューから届く定型文（アンケート案内）のとき、受付メッセージを自動返信する。
+    //  同じ人が短時間に続けて押しても重複して返さない（直近10分に定型文の受信があれば返さない）。
+    let shouldAutoReply = false
     if (!channel.account && !isGroup && userId && event.replyToken) {
-      const { count } = await admin
+      const isTemplate = event.message.type === 'text' && text.trim().startsWith(TEMPLATE_PHRASE)
+      const { count: totalCount } = await admin
         .from('messages')
         .select('id', { count: 'exact', head: true })
         .eq('line_user_id', userId)
         .eq('channel', 'line')
-      isFirstContact = count === 0
+      if (totalCount === 0) {
+        shouldAutoReply = true
+      } else if (isTemplate) {
+        const since = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+        const { count: recentCount } = await admin
+          .from('messages')
+          .select('id', { count: 'exact', head: true })
+          .eq('line_user_id', userId)
+          .eq('channel', 'line')
+          .gte('received_at', since)
+          .like('body', `${TEMPLATE_PHRASE}%`)
+        shouldAutoReply = recentCount === 0
+      }
     }
 
     const { data: inserted, error } = await admin.from('messages').insert({
@@ -354,7 +371,7 @@ export async function POST(req: Request) {
     }).select('id').single()
     if (error) console.error('LINE webhook: insert failed', error)
 
-    if (isFirstContact && event.replyToken) {
+    if (shouldAutoReply && event.replyToken) {
       await lineReply(event.replyToken, [{ type: 'text', text: FIRST_CONTACT_REPLY }], accessToken)
         .catch(e => console.error('LINE webhook: first-contact reply failed', e))
     }
