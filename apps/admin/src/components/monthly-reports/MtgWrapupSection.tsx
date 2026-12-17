@@ -136,6 +136,31 @@ export function MtgWrapupSection({ period, label }: { period: string; label: str
     }
   }
 
+  // 不要な候補を一覧から削除する（番号がずれるので、担当・期限・選択も詰め直す）
+  const removeTask = async (i: number) => {
+    if (!wrapup) return
+    const t = wrapup.tasks[i]
+    if (!t) return
+    if (!confirm(`「${t.title.slice(0, 30)}」をタスク候補から削除しますか？`)) return
+    const nextTasks = wrapup.tasks.filter((_, k) => k !== i)
+    try {
+      await updateMtgWrapupTasks(period, nextTasks)
+    } catch (e) {
+      setNotice(`削除に失敗しました: ${e instanceof Error ? e.message : String(e)}`)
+      return
+    }
+    const shift = <V,>(rec: Record<number, V>) => {
+      const n: Record<number, V> = {}
+      Object.entries(rec).forEach(([k, v]) => { const x = Number(k); if (x < i) n[x] = v; else if (x > i) n[x - 1] = v })
+      return n
+    }
+    setAssigneeIds(shift)
+    setDueDates(shift)
+    setSelected(prev => new Set([...prev].filter(x => x !== i).map(x => (x > i ? x - 1 : x))))
+    setWrapup({ ...wrapup, tasks: nextTasks })
+    setNotice('候補を削除しました')
+  }
+
   const toggle = (i: number) => setSelected(prev => { const n = new Set(prev); if (n.has(i)) n.delete(i); else n.add(i); return n })
   const pendingCount = (wrapup?.tasks ?? []).filter(t => !t.added).length
   const selectedCount = wrapup ? [...selected].filter(i => !wrapup.tasks[i]?.added).length : 0
@@ -204,8 +229,16 @@ export function MtgWrapupSection({ period, label }: { period: string; label: str
             ) : (
               <ul className="space-y-2">
                 {wrapup.tasks.map((t, i) => (
-                  <li key={i} className={`rounded-lg border bg-white p-3 ${t.added ? 'opacity-60' : ''}`}>
-                    <label className="flex items-start gap-2">
+                  <li key={i} className={`relative rounded-lg border bg-white p-3 ${t.added ? 'opacity-60' : ''}`}>
+                    <button
+                      type="button"
+                      className="absolute right-2 top-2 rounded px-1.5 py-0.5 text-xs text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      title="この候補を削除"
+                      onClick={() => removeTask(i)}
+                    >
+                      🗑 削除
+                    </button>
+                    <label className="flex items-start gap-2 pr-16">
                       <input
                         type="checkbox"
                         className="mt-1 h-4 w-4 rounded border-slate-300"
