@@ -25,11 +25,14 @@ export const COLUMN_SUBSIDIES: ColumnSubsidy[] = [
   },
   {
     key: 'shinmono',
-    name: '新事業進出・ものづくり商業サービス補助金（第1回公募）',
+    name: '新事業進出・ものづくり商業サービス補助金（第2回公募）',
+    practicalNotes: '・第2回公募の日程: 公募開始2026年11月2日(月)、申請受付2026年11月30日(月)15:00、応募締切2026年12月25日(金)15:00(厳守)、採択発表は令和9年3月下旬の予定。' +
+      '\n・第1回公募(締切2026年10月30日)は終了済み。第1回の日程や締切は書かない。' +
+      '\n・補助上限額・補助率は第1回と第2回で変更なし。',
     facts: SHINMONO_FACTS,
-    sourceLabel: '新事業進出・ものづくり商業サービス補助金 公募要領（第1回・1.3版、令和8年9月）',
+    sourceLabel: '新事業進出・ものづくり商業サービス補助金 公募要領（第2回・1.0版、令和8年11月）',
     sourceUrl: 'https://shinjigyou-monodukuri.smrj.go.jp/',
-    checkedAt: '2026-10-12',
+    checkedAt: '2026-11-18',
     relatedPath: '/shinjigyo-monodukuri-hojokin-1kai/',
   },
   {
