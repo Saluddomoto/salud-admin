@@ -1,5 +1,6 @@
 import { JIZOKUKA_FACTS } from './facts/jizokuka'
 import { SHINMONO_FACTS } from './facts/shinmono'
+import { SHINMONO_KOFU_FACTS } from './facts/shinmono-kofu'
 import { SHORYOKUKA_FACTS } from './facts/shoryokuka'
 
 // コラムを自動生成できる補助金。「事実の根拠(facts)」がある補助金だけを書く。
@@ -29,10 +30,10 @@ export const COLUMN_SUBSIDIES: ColumnSubsidy[] = [
     practicalNotes: '・第2回公募の日程: 公募開始2026年11月2日(月)、申請受付2026年11月30日(月)15:00、応募締切2026年12月25日(金)15:00(厳守)、採択発表は令和9年3月下旬の予定。' +
       '\n・第1回公募(締切2026年10月30日)は終了済み。第1回の日程や締切は書かない。' +
       '\n・補助上限額・補助率は第1回と第2回で変更なし。',
-    facts: SHINMONO_FACTS,
-    sourceLabel: '新事業進出・ものづくり商業サービス補助金 公募要領（第2回・1.0版、令和8年11月）',
+    facts: SHINMONO_FACTS + '\n\n【以下は同補助金の交付規程(令和8年12月14日)。採択後の手続き・補助対象経費・返還等はこちらも根拠にしてよい】\n' + SHINMONO_KOFU_FACTS,
+    sourceLabel: '新事業進出・ものづくり商業サービス補助金 公募要領（第2回・1.0版、令和8年11月）・交付規程（令和8年12月14日）',
     sourceUrl: 'https://shinjigyou-monodukuri.smrj.go.jp/',
-    checkedAt: '2026-11-18',
+    checkedAt: '2026-12-18',
     relatedPath: '/shinjigyo-monodukuri-hojokin-1kai/',
   },
   {
