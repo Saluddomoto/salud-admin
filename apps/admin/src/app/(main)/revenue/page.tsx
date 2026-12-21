@@ -10,7 +10,7 @@ import { AgencyPayoutsPanel } from '@/components/AgencyPayoutsPanel'
 import { useAuth } from '@/hooks/useAuth'
 import {
   fetchRevenueLedger, insertRevenueEntry, updateRevenueEntry, deleteRevenueEntry,
-  fetchProjects, formatAmount, formatDate, fetchCustomers,
+  fetchProjects, updateProjectQuick, formatAmount, formatDate, fetchCustomers,
   fetchRecurringContracts, insertRecurringContract, updateRecurringContract,
   deleteRecurringContract, syncRecurringContracts,
   fetchRevenueSettings, upsertRevenueSettings, fetchRevenueCategoryTargets, upsertRevenueCategoryTarget,
@@ -149,16 +149,22 @@ function extractRound(...texts: (string | null | undefined)[]): string | null {
   return null
 }
 
-// 実数クリック時の一覧。補助金名（公募回）ごとに案件をまとめ、申請金額の小計を出す。
-function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer }: {
+// 実数クリック時の一覧。補助金名（公募回）ごとに案件をまとめ、申請金額の小計を出す。行の「編集」から案件の項目をその場で直せる。
+function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer, onSave }: {
   items: { name: string; projectIds: Set<string>; customerId: string | null }[]
   projects: DbProject[]
   customers: DbCustomer[]
   onOpen: (projectId: string) => void
   onOpenCustomer: (customerId: string) => void
+  onSave: (id: string, patch: { title: string; applied_amount: number | null; deadline: string | null; status: DbProject['status'] }) => Promise<void>
 }) {
   const norm = (n: string) => n.replace(/[\s　]|カ[）】)]|株式会社|\(株\)|（株）/g, '')
-  const groups = new Map<string, { id: string | null; customerId: string | null; customer: string; status: string; applied: number; date: string }[]>()
+  const [editId, setEditId] = useState<string | null>(null)
+  const [form, setForm] = useState({ title: '', amount: '', deadline: '', status: 'submitted' as DbProject['status'] })
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState('')
+  type Item = { id: string | null; customerId: string | null; customer: string; status: string; applied: number; date: string; project?: DbProject }
+  const groups = new Map<string, Item[]>()
   for (const it of items) {
     const ps = [...it.projectIds].map(id => projects.find(p => p.id === id)).filter((p): p is DbProject => !!p)
     if (ps.length === 0) {
@@ -171,7 +177,7 @@ function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer
       const round = extractRound(p.title, p.subsidy_name)
       const key = `${p.subsidy_name || '補助金名未設定'}　${round ?? '（回の記載なし）'}`
       const g = groups.get(key) ?? []
-      g.push({ id: p.id, customerId: null, customer: p.customers?.company_name ?? it.name, status: COUNT_PROJECT_STATUS[p.status] ?? p.status, applied: p.applied_amount ?? 0, date: p.deadline ?? p.result_at?.slice(0, 10) ?? '9999' })
+      g.push({ id: p.id, customerId: null, customer: p.customers?.company_name ?? it.name, status: COUNT_PROJECT_STATUS[p.status] ?? p.status, applied: p.applied_amount ?? 0, date: p.deadline ?? p.result_at?.slice(0, 10) ?? '9999', project: p })
       groups.set(key, g)
     }
   }
@@ -179,6 +185,22 @@ function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer
   for (const g of groups.values()) g.sort((a, b) => a.date.localeCompare(b.date))
   const sorted = [...groups.entries()].sort((a, b) => a[1][0]!.date.localeCompare(b[1][0]!.date) || a[0].localeCompare(b[0], 'ja', { numeric: true }))
   const total = sorted.reduce((s, [, g]) => s + g.reduce((a, r) => a + r.applied, 0), 0)
+
+  const startEdit = (p: DbProject) => {
+    setEditId(p.id); setErr('')
+    setForm({ title: p.title, amount: p.applied_amount != null ? String(p.applied_amount) : '', deadline: p.deadline ?? '', status: p.status })
+  }
+  const save = async () => {
+    if (!editId) return
+    const amount = form.amount.trim() === '' ? null : Number(form.amount.replace(/[,，]/g, ''))
+    if (amount !== null && !Number.isFinite(amount)) { setErr('申請金額は数字で入力してください'); return }
+    setSaving(true); setErr('')
+    try {
+      await onSave(editId, { title: form.title.trim() || '無題', applied_amount: amount, deadline: form.deadline || null, status: form.status })
+      setEditId(null)
+    } catch { setErr('保存に失敗しました') } finally { setSaving(false) }
+  }
+
   return (
     <div className="max-h-[60vh] overflow-y-auto text-sm">
       {sorted.map(([name, g]) => (
@@ -188,17 +210,44 @@ function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer
             <span>申請金額計 {formatAmount(g.reduce((a, r) => a + r.applied, 0))}</span>
           </div>
           <div className="flex items-center gap-2 px-2 py-1 text-[10px] text-slate-400">
-            <span className="w-24">申請日（締切日）</span><span className="flex-1">顧客</span><span>状況</span><span className="w-24 text-right">申請金額</span>
+            <span className="w-24">申請日（締切日）</span><span className="flex-1">顧客</span><span>状況</span><span className="w-24 text-right">申請金額</span><span className="w-8" />
           </div>
           <ul className="divide-y divide-slate-50">
             {g.map((r, i) => (
-              <li key={`${r.id ?? 'm'}-${i}`}
-                className={`flex items-center gap-2 px-2 py-2 text-slate-700 ${r.id || r.customerId ? 'cursor-pointer hover:bg-slate-50' : ''}`}
-                onClick={r.id ? () => onOpen(r.id!) : r.customerId ? () => onOpenCustomer(r.customerId!) : undefined}>
-                <span className="w-24 text-xs text-slate-400">{r.date === '9999' ? '' : formatDate(r.date)}</span>
-                <span className="flex-1">{r.customer}{(r.id || r.customerId) && <span className="ml-1 text-slate-300">›</span>}</span>
-                {r.status && <span className="badge bg-slate-100 text-slate-500 text-[10px]">{r.status}</span>}
-                <span className="w-24 text-right text-slate-500">{r.id ? (r.applied ? formatAmount(r.applied) : '未入力') : ''}</span>
+              <li key={`${r.id ?? 'm'}-${i}`} className="text-slate-700">
+                {editId && r.id === editId ? (
+                  <div className="space-y-2 bg-amber-50/50 px-2 py-2">
+                    <div className="text-xs text-slate-500">{r.customer}</div>
+                    <input className="input" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="案件名（公募回もここ：例 持続化補助金20回）" />
+                    <div className="grid grid-cols-3 gap-2">
+                      <input type="date" className="input" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} />
+                      <input className="input" inputMode="numeric" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} placeholder="申請金額（円）" />
+                      <select className="input" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as DbProject['status'] })}>
+                        {Object.entries(COUNT_PROJECT_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </select>
+                    </div>
+                    {err && <p className="text-xs text-rose-600">{err}</p>}
+                    <div className="flex justify-end gap-2">
+                      <button type="button" className="rounded-lg px-3 py-1 text-xs text-slate-500 hover:bg-slate-100" onClick={() => setEditId(null)}>キャンセル</button>
+                      <button type="button" disabled={saving} className="rounded-lg bg-brand-600 px-3 py-1 text-xs font-medium text-white disabled:opacity-50" onClick={save}>{saving ? '保存中…' : '保存'}</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className={`flex items-center gap-2 px-2 py-2 ${r.id || r.customerId ? 'cursor-pointer hover:bg-slate-50' : ''}`}
+                    onClick={r.id ? () => onOpen(r.id!) : r.customerId ? () => onOpenCustomer(r.customerId!) : undefined}>
+                    <span className="w-24 text-xs text-slate-400">{r.date === '9999' ? '' : formatDate(r.date)}</span>
+                    <span className="flex-1">{r.customer}{(r.id || r.customerId) && <span className="ml-1 text-slate-300">›</span>}</span>
+                    {r.status && <span className="badge bg-slate-100 text-slate-500 text-[10px]">{r.status}</span>}
+                    <span className="w-24 text-right text-slate-500">{r.id ? (r.applied ? formatAmount(r.applied) : '未入力') : ''}</span>
+                    <span className="w-8 text-right">
+                      {r.project && (
+                        <button type="button" className="text-xs text-brand-600 hover:underline"
+                          onClick={e => { e.stopPropagation(); startEdit(r.project!) }}>編集</button>
+                      )}
+                    </span>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -1589,6 +1638,10 @@ export default function RevenuePage() {
           customers={customers}
           onOpen={id => router.push(`/projects/${id}`)}
           onOpenCustomer={id => router.push(`/customers/${id}`)}
+          onSave={async (id, patch) => {
+            await updateProjectQuick(id, patch)
+            setProjects(prev => prev.map(p => p.id === id ? { ...p, ...patch } : p))
+          }}
         />
       </Modal>
 

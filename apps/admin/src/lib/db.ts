@@ -484,6 +484,17 @@ export async function updateProjectStatus(id: string, status: string) {
   if (error) throw error
 }
 
+// 売上管理の一覧などから、案件の一部項目だけを直すための軽量更新（指定した項目のみ更新）。
+export async function updateProjectQuick(id: string, patch: {
+  title?: string
+  applied_amount?: number | null
+  deadline?: string | null
+  status?: DbProject['status']
+}) {
+  const { error } = await db().from('projects').update(patch).eq('id', id)
+  if (error) throw error
+}
+
 export async function updateResultReportStatus(id: string, resultReportStatus: string | null) {
   const { error } = await db().from('projects').update({ result_report_status: resultReportStatus }).eq('id', id)
   if (error) throw error
