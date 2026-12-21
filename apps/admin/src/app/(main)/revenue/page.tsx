@@ -184,6 +184,9 @@ function CountBreakdownList({ items, projects, onOpen }: {
             <span>{name}（{g.length}件）</span>
             <span>申請金額計 {formatAmount(g.reduce((a, r) => a + r.applied, 0))}</span>
           </div>
+          <div className="flex items-center gap-2 px-2 py-1 text-[10px] text-slate-400">
+            <span className="w-24">申請日（締切日）</span><span className="flex-1">顧客</span><span>状況</span><span className="w-24 text-right">申請金額</span>
+          </div>
           <ul className="divide-y divide-slate-50">
             {g.map((r, i) => (
               <li key={`${r.id ?? 'm'}-${i}`}
@@ -192,7 +195,7 @@ function CountBreakdownList({ items, projects, onOpen }: {
                 <span className="w-24 text-xs text-slate-400">{r.date === '9999' ? '' : formatDate(r.date)}</span>
                 <span className="flex-1">{r.customer}{r.id && <span className="ml-1 text-slate-300">›</span>}</span>
                 {r.status && <span className="badge bg-slate-100 text-slate-500 text-[10px]">{r.status}</span>}
-                <span className="w-24 text-right text-slate-500">{r.id ? (r.applied ? formatAmount(r.applied) : '申請額未入力') : ''}</span>
+                <span className="w-24 text-right text-slate-500">{r.id ? (r.applied ? formatAmount(r.applied) : '未入力') : ''}</span>
               </li>
             ))}
           </ul>
