@@ -1764,6 +1764,17 @@ export async function updateRevenueEntry(id: string, input: RevenueEntryInput) {
   if (error) throw error
 }
 
+// 売上管理の一覧から、手入力の売上明細の一部項目だけを直すための軽量更新。
+export async function updateRevenueEntryQuick(id: string, patch: {
+  entry_date?: string
+  amount_excl_tax?: number
+  status?: 'confirmed' | 'forecast'
+  memo?: string | null
+}) {
+  const { error } = await db().from('revenue_ledger').update(patch).eq('id', id)
+  if (error) throw error
+}
+
 export async function deleteRevenueEntry(id: string) {
   const { error } = await db().from('revenue_ledger').delete().eq('id', id)
   if (error) throw error

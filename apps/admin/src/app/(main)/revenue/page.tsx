@@ -10,7 +10,7 @@ import { AgencyPayoutsPanel } from '@/components/AgencyPayoutsPanel'
 import { useAuth } from '@/hooks/useAuth'
 import {
   fetchRevenueLedger, insertRevenueEntry, updateRevenueEntry, deleteRevenueEntry,
-  fetchProjects, updateProjectQuick, formatAmount, formatDate, fetchCustomers,
+  fetchProjects, updateProjectQuick, updateRevenueEntryQuick, formatAmount, formatDate, fetchCustomers,
   fetchRecurringContracts, insertRecurringContract, updateRecurringContract,
   deleteRecurringContract, syncRecurringContracts,
   fetchRevenueSettings, upsertRevenueSettings, fetchRevenueCategoryTargets, upsertRevenueCategoryTarget,
@@ -150,10 +150,12 @@ function extractRound(...texts: (string | null | undefined)[]): string | null {
 }
 
 // 実数クリック時の一覧。補助金名（公募回）ごとに案件をまとめ、申請金額の小計を出す。行の「編集」から案件の項目をその場で直せる。
-function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer, onSave }: {
-  items: { name: string; projectIds: Set<string>; customerId: string | null }[]
+function CountBreakdownList({ items, projects, customers, manual, onSaveEntry, onOpen, onOpenCustomer, onSave }: {
+  items: { name: string; projectIds: Set<string>; customerId: string | null; entryIds: Set<string> }[]
   projects: DbProject[]
   customers: DbCustomer[]
+  manual: DbRevenueEntry[]
+  onSaveEntry: (id: string, patch: { entry_date: string; amount_excl_tax: number; status: 'confirmed' | 'forecast'; memo: string | null }) => Promise<void>
   onOpen: (projectId: string) => void
   onOpenCustomer: (customerId: string) => void
   onSave: (id: string, patch: { title: string; applied_amount: number | null; deadline: string | null; status: DbProject['status'] }) => Promise<void>
@@ -163,13 +165,27 @@ function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer
   const [form, setForm] = useState({ title: '', amount: '', deadline: '', status: 'submitted' as DbProject['status'] })
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState('')
-  type Item = { id: string | null; customerId: string | null; customer: string; status: string; applied: number; date: string; project?: DbProject }
+  // 手入力売上の編集：顧客行を開いて、その顧客の売上明細を1件ずつ直す
+  const [openEntries, setOpenEntries] = useState<string | null>(null)
+  const [entryId, setEntryId] = useState<string | null>(null)
+  const [eform, setEform] = useState({ date: '', amount: '', status: 'confirmed' as 'confirmed' | 'forecast', memo: '' })
+  const saveEntry = async () => {
+    if (!entryId) return
+    const amount = Number(eform.amount.replace(/[,，]/g, ''))
+    if (!eform.date || !Number.isFinite(amount)) { setErr('日付と金額（数字）を入力してください'); return }
+    setSaving(true); setErr('')
+    try {
+      await onSaveEntry(entryId, { entry_date: eform.date, amount_excl_tax: amount, status: eform.status, memo: eform.memo.trim() || null })
+      setEntryId(null)
+    } catch { setErr('保存に失敗しました') } finally { setSaving(false) }
+  }
+  type Item = { id: string | null; customerId: string | null; customer: string; status: string; applied: number; date: string; project?: DbProject; entryIds?: string[] }
   const groups = new Map<string, Item[]>()
   for (const it of items) {
     const ps = [...it.projectIds].map(id => projects.find(p => p.id === id)).filter((p): p is DbProject => !!p)
     if (ps.length === 0) {
       const g = groups.get('案件未紐付け（手入力の売上）') ?? []
-      g.push({ id: null, customerId: it.customerId ?? customers.find(c => norm(c.company_name) === norm(it.name))?.id ?? null, customer: it.name, status: '', applied: 0, date: '9999' })
+      g.push({ id: null, customerId: it.customerId ?? customers.find(c => norm(c.company_name) === norm(it.name))?.id ?? null, customer: it.name, status: '', applied: 0, date: '9999', entryIds: [...it.entryIds] })
       groups.set('案件未紐付け（手入力の売上）', g)
       continue
     }
@@ -245,7 +261,44 @@ function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer
                         <button type="button" className="text-xs text-brand-600 hover:underline"
                           onClick={e => { e.stopPropagation(); startEdit(r.project!) }}>編集</button>
                       )}
+                      {!r.project && r.entryIds && r.entryIds.length > 0 && (
+                        <button type="button" className="text-xs text-brand-600 hover:underline"
+                          onClick={e => { e.stopPropagation(); setEntryId(null); setErr(''); setOpenEntries(openEntries === `${name}-${i}` ? null : `${name}-${i}`) }}>編集</button>
+                      )}
                     </span>
+                  </div>
+                )}
+                {openEntries === `${name}-${i}` && r.entryIds && (
+                  <div className="space-y-1 bg-amber-50/50 px-2 py-2">
+                    <p className="text-[10px] text-slate-400">{r.customer} の売上明細（手入力）</p>
+                    {r.entryIds.map(eid => manual.find(m => m.id === eid)).filter((m): m is DbRevenueEntry => !!m).map(m => (
+                      entryId === m.id ? (
+                        <div key={m.id} className="space-y-2 rounded-lg border border-amber-200 bg-white p-2">
+                          <div className="grid grid-cols-3 gap-2">
+                            <input type="date" className="input" value={eform.date} onChange={e => setEform({ ...eform, date: e.target.value })} />
+                            <input className="input" inputMode="numeric" value={eform.amount} onChange={e => setEform({ ...eform, amount: e.target.value })} placeholder="金額（税抜）" />
+                            <select className="input" value={eform.status} onChange={e => setEform({ ...eform, status: e.target.value as 'confirmed' | 'forecast' })}>
+                              <option value="confirmed">確定</option><option value="forecast">見込み</option>
+                            </select>
+                          </div>
+                          <input className="input" value={eform.memo} onChange={e => setEform({ ...eform, memo: e.target.value })} placeholder="メモ" />
+                          {err && <p className="text-xs text-rose-600">{err}</p>}
+                          <div className="flex justify-end gap-2">
+                            <button type="button" className="rounded-lg px-3 py-1 text-xs text-slate-500 hover:bg-slate-100" onClick={() => setEntryId(null)}>キャンセル</button>
+                            <button type="button" disabled={saving} className="rounded-lg bg-brand-600 px-3 py-1 text-xs font-medium text-white disabled:opacity-50" onClick={saveEntry}>{saving ? '保存中…' : '保存'}</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div key={m.id} className="flex items-center gap-2 text-xs text-slate-600">
+                          <span className="w-24 text-slate-400">{formatDate(m.entry_date)}</span>
+                          <span className="w-24 text-right">{formatAmount(m.amount_excl_tax)}</span>
+                          <span className="badge bg-slate-100 text-slate-500 text-[10px]">{m.status === 'confirmed' ? '確定' : '見込み'}</span>
+                          <span className="flex-1 truncate text-slate-400">{m.memo ?? ''}</span>
+                          <button type="button" className="text-brand-600 hover:underline"
+                            onClick={() => { setErr(''); setEntryId(m.id); setEform({ date: m.entry_date, amount: String(m.amount_excl_tax), status: m.status, memo: m.memo ?? '' }) }}>修正</button>
+                        </div>
+                      )
+                    ))}
                   </div>
                 )}
               </li>
@@ -586,7 +639,7 @@ export default function RevenuePage() {
   // 「カ）」「株式会社」などの表記ゆれは取り除いて同一顧客にまとめる。
   const categoryCounts = useMemo(() => {
     const normalize = (name: string) => name.replace(/[\s　]|カ[）】)]|株式会社|\(株\)|（株）/g, '')
-    type CountItem = { name: string; projectIds: Set<string>; customerId: string | null }
+    type CountItem = { name: string; projectIds: Set<string>; customerId: string | null; entryIds: Set<string> }
     const table = new Map<string, { confirmed: Map<string, CountItem>; withForecast: Map<string, CountItem> }>()
     for (const cat of categories) table.set(cat.name, { confirmed: new Map(), withForecast: new Map() })
     // 実績報告サポートのみの顧客は件数に含めない（売上金額には含まれる）。
@@ -601,8 +654,9 @@ export default function RevenuePage() {
       const bucket = table.get(r.category) ?? table.get('その他')!
       const key = normalize(r.payer_name ?? '') || r.id
       const add = (m: Map<string, CountItem>) => {
-        const it = m.get(key) ?? { name: r.payer_name ?? '', projectIds: new Set<string>(), customerId: null }
+        const it = m.get(key) ?? { name: r.payer_name ?? '', projectIds: new Set<string>(), customerId: null, entryIds: new Set<string>() }
         if (r.customerId) it.customerId = r.customerId
+        if (r.source === 'manual') it.entryIds.add(r.id)
         if (r.projectId) it.projectIds.add(r.projectId)
         m.set(key, it)
       }
@@ -1636,6 +1690,11 @@ export default function RevenuePage() {
             : []}
           projects={projects}
           customers={customers}
+          manual={manual}
+          onSaveEntry={async (id, patch) => {
+            await updateRevenueEntryQuick(id, patch)
+            setManual(prev => prev.map(m => m.id === id ? { ...m, ...patch } : m))
+          }}
           onOpen={id => router.push(`/projects/${id}`)}
           onOpenCustomer={id => router.push(`/customers/${id}`)}
           onSave={async (id, patch) => {
