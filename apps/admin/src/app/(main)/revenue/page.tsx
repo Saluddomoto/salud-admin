@@ -133,6 +133,64 @@ function MonthlyBarChart({ data, color, monthlyTarget }: {
   )
 }
 
+const COUNT_PROJECT_STATUS: Record<string, string> = {
+  planning: '見込み', in_progress: '申請準備中', submitted: '申請済み', accepted: '採択',
+  rejected: '不採択', lost: '失注', completed: '完了',
+}
+
+// 実数クリック時の一覧。補助金名（公募回）ごとに案件をまとめ、申請金額の小計を出す。
+function CountBreakdownList({ items, projects, onOpen }: {
+  items: { name: string; projectIds: Set<string> }[]
+  projects: DbProject[]
+  onOpen: (projectId: string) => void
+}) {
+  const groups = new Map<string, { id: string | null; customer: string; status: string; applied: number; date: string }[]>()
+  for (const it of items) {
+    const ps = [...it.projectIds].map(id => projects.find(p => p.id === id)).filter((p): p is DbProject => !!p)
+    if (ps.length === 0) {
+      const g = groups.get('案件未紐付け（手入力の売上）') ?? []
+      g.push({ id: null, customer: it.name, status: '', applied: 0, date: '9999' })
+      groups.set('案件未紐付け（手入力の売上）', g)
+      continue
+    }
+    for (const p of ps) {
+      const key = p.subsidy_name || '補助金名未設定'
+      const g = groups.get(key) ?? []
+      g.push({ id: p.id, customer: p.customers?.company_name ?? it.name, status: COUNT_PROJECT_STATUS[p.status] ?? p.status, applied: p.applied_amount ?? 0, date: p.deadline ?? p.result_at?.slice(0, 10) ?? '9999' })
+      groups.set(key, g)
+    }
+  }
+  // 日付順（申請締切日の早い順）。グループは中の最も早い日付で並べる。
+  for (const g of groups.values()) g.sort((a, b) => a.date.localeCompare(b.date))
+  const sorted = [...groups.entries()].sort((a, b) => a[1][0]!.date.localeCompare(b[1][0]!.date) || a[0].localeCompare(b[0], 'ja', { numeric: true }))
+  const total = sorted.reduce((s, [, g]) => s + g.reduce((a, r) => a + r.applied, 0), 0)
+  return (
+    <div className="max-h-[60vh] overflow-y-auto text-sm">
+      {sorted.map(([name, g]) => (
+        <div key={name} className="mb-3">
+          <div className="flex items-center justify-between bg-slate-50 px-2 py-1.5 text-xs font-semibold text-slate-600">
+            <span>{name}（{g.length}件）</span>
+            <span>申請金額計 {formatAmount(g.reduce((a, r) => a + r.applied, 0))}</span>
+          </div>
+          <ul className="divide-y divide-slate-50">
+            {g.map((r, i) => (
+              <li key={`${r.id ?? 'm'}-${i}`}
+                className={`flex items-center gap-2 px-2 py-2 text-slate-700 ${r.id ? 'cursor-pointer hover:bg-slate-50' : ''}`}
+                onClick={r.id ? () => onOpen(r.id!) : undefined}>
+                <span className="w-24 text-xs text-slate-400">{r.date === '9999' ? '' : formatDate(r.date)}</span>
+                <span className="flex-1">{r.customer}{r.id && <span className="ml-1 text-slate-300">›</span>}</span>
+                {r.status && <span className="badge bg-slate-100 text-slate-500 text-[10px]">{r.status}</span>}
+                <span className="w-24 text-right text-slate-500">{r.id ? (r.applied ? formatAmount(r.applied) : '申請額未入力') : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {sorted.length > 0 && <p className="px-2 text-right text-xs text-slate-500">申請金額 総計 {formatAmount(total)}</p>}
+    </div>
+  )
+}
+
 export default function RevenuePage() {
   const router = useRouter()
   const { role, isLoading: authLoading } = useAuth()
@@ -461,7 +519,8 @@ export default function RevenuePage() {
   // 「カ）」「株式会社」などの表記ゆれは取り除いて同一顧客にまとめる。
   const categoryCounts = useMemo(() => {
     const normalize = (name: string) => name.replace(/[\s　]|カ[）】)]|株式会社|\(株\)|（株）/g, '')
-    const table = new Map<string, { confirmed: Map<string, string>; withForecast: Map<string, string> }>()
+    type CountItem = { name: string; projectIds: Set<string> }
+    const table = new Map<string, { confirmed: Map<string, CountItem>; withForecast: Map<string, CountItem> }>()
     for (const cat of categories) table.set(cat.name, { confirmed: new Map(), withForecast: new Map() })
     // 実績報告サポートのみの顧客は件数に含めない（売上金額には含まれる）。
     // 案件由来の行は案件の補助金名、手入力の行はメモに「実績報告」とあるもので判定する。
@@ -474,8 +533,13 @@ export default function RevenuePage() {
       if ((r.projectId && reportSupportProjectIds.has(r.projectId)) || (r.memo ?? '').includes('実績報告') || r.id.startsWith('project-support-')) continue
       const bucket = table.get(r.category) ?? table.get('その他')!
       const key = normalize(r.payer_name ?? '') || r.id
-      if (r.status === 'confirmed') bucket.confirmed.set(key, r.payer_name ?? '')
-      bucket.withForecast.set(key, r.payer_name ?? '')
+      const add = (m: Map<string, CountItem>) => {
+        const it = m.get(key) ?? { name: r.payer_name ?? '', projectIds: new Set<string>() }
+        if (r.projectId) it.projectIds.add(r.projectId)
+        m.set(key, it)
+      }
+      if (r.status === 'confirmed') add(bucket.confirmed)
+      add(bucket.withForecast)
     }
     return table
   }, [rows, projects, manual, contracts, year, categories])
@@ -1496,13 +1560,15 @@ export default function RevenuePage() {
         open={countBreakdown !== null}
         onClose={() => setCountBreakdown(null)}
       >
-        <ul className="max-h-[60vh] divide-y divide-slate-50 overflow-y-auto text-sm">
-          {countBreakdown && [...((countBreakdown.status === 'confirmed'
-            ? categoryCounts.get(countBreakdown.category)?.confirmed
-            : categoryCounts.get(countBreakdown.category)?.withForecast)?.values() ?? [])].map(name => (
-            <li key={name} className="px-2 py-2 text-slate-700">{name}</li>
-          ))}
-        </ul>
+        <CountBreakdownList
+          items={countBreakdown
+            ? [...((countBreakdown.status === 'confirmed'
+                ? categoryCounts.get(countBreakdown.category)?.confirmed
+                : categoryCounts.get(countBreakdown.category)?.withForecast)?.values() ?? [])]
+            : []}
+          projects={projects}
+          onOpen={id => router.push(`/projects/${id}`)}
+        />
       </Modal>
 
       <Modal
