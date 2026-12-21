@@ -138,6 +138,17 @@ const COUNT_PROJECT_STATUS: Record<string, string> = {
   rejected: '不採択', lost: '失注', completed: '完了',
 }
 
+// 案件名・補助金名から公募回を拾う（専用の項目がないため）。「20回」「第１回」「8次」「（１回）」などに対応。
+function extractRound(...texts: (string | null | undefined)[]): string | null {
+  for (const t of texts) {
+    if (!t) continue
+    const half = t.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    const m = half.match(/第?\s*(\d+)\s*[回次]/)
+    if (m) return `第${m[1]}回`
+  }
+  return null
+}
+
 // 実数クリック時の一覧。補助金名（公募回）ごとに案件をまとめ、申請金額の小計を出す。
 function CountBreakdownList({ items, projects, onOpen }: {
   items: { name: string; projectIds: Set<string> }[]
@@ -154,7 +165,8 @@ function CountBreakdownList({ items, projects, onOpen }: {
       continue
     }
     for (const p of ps) {
-      const key = p.subsidy_name || '補助金名未設定'
+      const round = extractRound(p.title, p.subsidy_name)
+      const key = `${p.subsidy_name || '補助金名未設定'}　${round ?? '（回の記載なし）'}`
       const g = groups.get(key) ?? []
       g.push({ id: p.id, customer: p.customers?.company_name ?? it.name, status: COUNT_PROJECT_STATUS[p.status] ?? p.status, applied: p.applied_amount ?? 0, date: p.deadline ?? p.result_at?.slice(0, 10) ?? '9999' })
       groups.set(key, g)
