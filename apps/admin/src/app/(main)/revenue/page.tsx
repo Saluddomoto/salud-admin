@@ -150,17 +150,20 @@ function extractRound(...texts: (string | null | undefined)[]): string | null {
 }
 
 // 実数クリック時の一覧。補助金名（公募回）ごとに案件をまとめ、申請金額の小計を出す。
-function CountBreakdownList({ items, projects, onOpen }: {
-  items: { name: string; projectIds: Set<string> }[]
+function CountBreakdownList({ items, projects, customers, onOpen, onOpenCustomer }: {
+  items: { name: string; projectIds: Set<string>; customerId: string | null }[]
   projects: DbProject[]
+  customers: DbCustomer[]
   onOpen: (projectId: string) => void
+  onOpenCustomer: (customerId: string) => void
 }) {
-  const groups = new Map<string, { id: string | null; customer: string; status: string; applied: number; date: string }[]>()
+  const norm = (n: string) => n.replace(/[\s　]|カ[）】)]|株式会社|\(株\)|（株）/g, '')
+  const groups = new Map<string, { id: string | null; customerId: string | null; customer: string; status: string; applied: number; date: string }[]>()
   for (const it of items) {
     const ps = [...it.projectIds].map(id => projects.find(p => p.id === id)).filter((p): p is DbProject => !!p)
     if (ps.length === 0) {
       const g = groups.get('案件未紐付け（手入力の売上）') ?? []
-      g.push({ id: null, customer: it.name, status: '', applied: 0, date: '9999' })
+      g.push({ id: null, customerId: it.customerId ?? customers.find(c => norm(c.company_name) === norm(it.name))?.id ?? null, customer: it.name, status: '', applied: 0, date: '9999' })
       groups.set('案件未紐付け（手入力の売上）', g)
       continue
     }
@@ -168,7 +171,7 @@ function CountBreakdownList({ items, projects, onOpen }: {
       const round = extractRound(p.title, p.subsidy_name)
       const key = `${p.subsidy_name || '補助金名未設定'}　${round ?? '（回の記載なし）'}`
       const g = groups.get(key) ?? []
-      g.push({ id: p.id, customer: p.customers?.company_name ?? it.name, status: COUNT_PROJECT_STATUS[p.status] ?? p.status, applied: p.applied_amount ?? 0, date: p.deadline ?? p.result_at?.slice(0, 10) ?? '9999' })
+      g.push({ id: p.id, customerId: null, customer: p.customers?.company_name ?? it.name, status: COUNT_PROJECT_STATUS[p.status] ?? p.status, applied: p.applied_amount ?? 0, date: p.deadline ?? p.result_at?.slice(0, 10) ?? '9999' })
       groups.set(key, g)
     }
   }
@@ -190,10 +193,10 @@ function CountBreakdownList({ items, projects, onOpen }: {
           <ul className="divide-y divide-slate-50">
             {g.map((r, i) => (
               <li key={`${r.id ?? 'm'}-${i}`}
-                className={`flex items-center gap-2 px-2 py-2 text-slate-700 ${r.id ? 'cursor-pointer hover:bg-slate-50' : ''}`}
-                onClick={r.id ? () => onOpen(r.id!) : undefined}>
+                className={`flex items-center gap-2 px-2 py-2 text-slate-700 ${r.id || r.customerId ? 'cursor-pointer hover:bg-slate-50' : ''}`}
+                onClick={r.id ? () => onOpen(r.id!) : r.customerId ? () => onOpenCustomer(r.customerId!) : undefined}>
                 <span className="w-24 text-xs text-slate-400">{r.date === '9999' ? '' : formatDate(r.date)}</span>
-                <span className="flex-1">{r.customer}{r.id && <span className="ml-1 text-slate-300">›</span>}</span>
+                <span className="flex-1">{r.customer}{(r.id || r.customerId) && <span className="ml-1 text-slate-300">›</span>}</span>
                 {r.status && <span className="badge bg-slate-100 text-slate-500 text-[10px]">{r.status}</span>}
                 <span className="w-24 text-right text-slate-500">{r.id ? (r.applied ? formatAmount(r.applied) : '未入力') : ''}</span>
               </li>
@@ -534,7 +537,7 @@ export default function RevenuePage() {
   // 「カ）」「株式会社」などの表記ゆれは取り除いて同一顧客にまとめる。
   const categoryCounts = useMemo(() => {
     const normalize = (name: string) => name.replace(/[\s　]|カ[）】)]|株式会社|\(株\)|（株）/g, '')
-    type CountItem = { name: string; projectIds: Set<string> }
+    type CountItem = { name: string; projectIds: Set<string>; customerId: string | null }
     const table = new Map<string, { confirmed: Map<string, CountItem>; withForecast: Map<string, CountItem> }>()
     for (const cat of categories) table.set(cat.name, { confirmed: new Map(), withForecast: new Map() })
     // 実績報告サポートのみの顧客は件数に含めない（売上金額には含まれる）。
@@ -549,7 +552,8 @@ export default function RevenuePage() {
       const bucket = table.get(r.category) ?? table.get('その他')!
       const key = normalize(r.payer_name ?? '') || r.id
       const add = (m: Map<string, CountItem>) => {
-        const it = m.get(key) ?? { name: r.payer_name ?? '', projectIds: new Set<string>() }
+        const it = m.get(key) ?? { name: r.payer_name ?? '', projectIds: new Set<string>(), customerId: null }
+        if (r.customerId) it.customerId = r.customerId
         if (r.projectId) it.projectIds.add(r.projectId)
         m.set(key, it)
       }
@@ -1582,7 +1586,9 @@ export default function RevenuePage() {
                 : categoryCounts.get(countBreakdown.category)?.withForecast)?.values() ?? [])]
             : []}
           projects={projects}
+          customers={customers}
           onOpen={id => router.push(`/projects/${id}`)}
+          onOpenCustomer={id => router.push(`/customers/${id}`)}
         />
       </Modal>
 
