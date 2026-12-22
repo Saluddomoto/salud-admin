@@ -42,6 +42,11 @@ export function AgencyPayoutsPanel() {
   const [tab, setTab] = useState<'list' | 'payout' | 'stats'>('list')
   const [listAgency, setListAgency] = useState('')
   const [listPay, setListPay] = useState<'all' | 'unpaid' | 'paid'>('all')
+  // 一覧の並べ替え（列見出しクリックで 昇順→降順→初期順）
+  type ListSortKey = 'agency' | 'title' | 'subsidy' | 'status' | 'total' | 'unpaid'
+  const [listSort, setListSort] = useState<{ key: ListSortKey; dir: 'asc' | 'desc' } | null>(null)
+  const toggleListSort = (key: ListSortKey) =>
+    setListSort(cur => !cur || cur.key !== key ? { key, dir: 'asc' } : cur.dir === 'asc' ? { key, dir: 'desc' } : null)
 
   const load = () => {
     fetchProjects()
@@ -52,7 +57,9 @@ export function AgencyPayoutsPanel() {
   useEffect(load, [])
 
   const agencyProjects = useMemo(
-    () => projects.filter(p => (p.agency_id || p.agency_name_manual) && p.project_type === 'subsidy'),
+    // 失注案件は表示しない。ただし入金済みで代理店への支払いが残りうるものは残す
+    () => projects.filter(p => (p.agency_id || p.agency_name_manual) && p.project_type === 'subsidy'
+      && (p.status !== 'lost' || p.payment_received_date || p.success_fee_received_date)),
     [projects],
   )
 
@@ -125,8 +132,26 @@ export function AgencyPayoutsPanel() {
       .filter(r => r.total > 0)
       .filter(r => !listAgency || r.agency === listAgency)
       .filter(r => listPay === 'all' || (listPay === 'paid' ? r.unpaid <= 0 : r.unpaid > 0))
-      .sort((a, b) => (b.p.result_at ?? b.p.deadline ?? '').localeCompare(a.p.result_at ?? a.p.deadline ?? ''))
-  }, [agencyProjects, payouts, listAgency, listPay])
+      .sort((a, b) => {
+        if (listSort) {
+          const dir = listSort.dir === 'asc' ? 1 : -1
+          const val = (r: typeof a) => {
+            switch (listSort.key) {
+              case 'agency': return r.agency
+              case 'title': return r.p.customers?.company_name ?? r.p.title ?? ''
+              case 'subsidy': return r.p.subsidy_name ?? ''
+              case 'status': return STATUS_LABEL[r.p.status]
+              case 'total': return r.total
+              case 'unpaid': return r.unpaid
+            }
+          }
+          const x = val(a), y = val(b)
+          const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'ja')
+          if (c !== 0) return c * dir
+        }
+        return (b.p.result_at ?? b.p.deadline ?? '').localeCompare(a.p.result_at ?? a.p.deadline ?? '')
+      })
+  }, [agencyProjects, payouts, listAgency, listPay, listSort])
   const agencyNames = useMemo(
     () => [...new Set(agencyProjects.map(p => agencyLabel(p) ?? '（不明）'))].sort(),
     [agencyProjects],
@@ -193,8 +218,16 @@ export function AgencyPayoutsPanel() {
                   <table className="w-full whitespace-nowrap text-left text-sm">
                     <thead className="text-xs text-slate-400">
                       <tr>
-                        <th className="py-2 pr-3">紹介元</th><th className="pr-3">案件 / 顧客</th><th className="pr-3">補助金</th><th className="pr-3">案件状況</th>
-                        <th className="pr-3 text-right">紹介料</th><th className="pr-3">基本料金分</th><th className="pr-3">成功報酬分</th><th className="text-right">未払い</th>
+                        {(([['agency', '紹介元', 'py-2 pr-3'], ['title', '案件 / 顧客', 'pr-3'], ['subsidy', '補助金', 'pr-3'], ['status', '案件状況', 'pr-3']]) as [ListSortKey, string, string][]).map(([k, label, cls]) => (
+                          <th key={k} className={cls}>
+                            <button type="button" onClick={() => toggleListSort(k)} className="hover:text-slate-600" title="クリックで並べ替え">
+                              {label}{listSort?.key === k ? (listSort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}
+                            </button>
+                          </th>
+                        ))}
+                        <th className="pr-3 text-right"><button type="button" onClick={() => toggleListSort('total')} className="hover:text-slate-600" title="クリックで並べ替え">紹介料{listSort?.key === 'total' ? (listSort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</button></th>
+                        <th className="pr-3">基本料金分</th><th className="pr-3">成功報酬分</th>
+                        <th className="text-right"><button type="button" onClick={() => toggleListSort('unpaid')} className="hover:text-slate-600" title="クリックで並べ替え">未払い{listSort?.key === 'unpaid' ? (listSort.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</button></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
