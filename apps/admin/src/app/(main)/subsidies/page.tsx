@@ -29,6 +29,9 @@ const FILTERS = [
   { key: 'in_progress', label: '申請準備中' },
   { key: 'submitted',   label: '申請済み' },
   { key: 'accepted',    label: '採択' },
+  { key: 'rejected',    label: '不採択' },
+  { key: 'lost',        label: '失注' },
+  { key: 'completed',   label: '完了' },
 ] as const
 
 const STATUS_ORDER: Record<DbProject['status'], number> = {
@@ -248,7 +251,7 @@ export default function SubsidiesPage() {
 
       {view === 'list' && (
         <>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {FILTERS.map(f => (
               <button
                 key={f.key}
@@ -259,7 +262,7 @@ export default function SubsidiesPage() {
                     : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                {f.label}
+                {f.label}（{f.key ? projects.filter(p => p.status === f.key).length : projects.length}）
               </button>
             ))}
           </div>
@@ -303,7 +306,7 @@ export default function SubsidiesPage() {
                 })}
                 {!loading && filtered.length === 0 && (
                   <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-400">
-                    案件がありません。「案件進捗管理」から登録してください。
+                    {filter ? 'このステータスの案件はありません。' : '案件がありません。「案件進捗管理」から登録してください。'}
                   </td></tr>
                 )}
               </tbody>
