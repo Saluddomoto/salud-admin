@@ -129,10 +129,11 @@ async function copyDocument(title: string, body: string) {
 }
 
 // autoPrint=false: プレビューとして表示のみ／true: 印刷ダイアログまで自動で開く
-function openDocumentWindow(title: string, body: string, autoPrint: boolean) {
+function openDocumentWindow(title: string, body: string, autoPrint: boolean, fileName = title) {
   const w = window.open('', '_blank')
   if (!w) return
-  w.document.title = title
+  // PDF保存時の既定ファイル名はウィンドウのタイトルになる
+  w.document.title = fileName
   const style = w.document.createElement('style')
   style.textContent = `
     @page { size: A4; margin: 18mm 20mm; }
@@ -240,6 +241,10 @@ export default function ContractsPage() {
       {detail && (() => {
         const tpl = getTemplate(detail.template_key)
         const docTitle = tpl?.title ?? '契約書'
+        // パートナー契約は「パートナー契約合意書_○○様」で保存できるようにする
+        const fileName = detail.template_key.startsWith('partner_agreement')
+          ? `${docTitle}_${headline(tpl, detail.values)}様`
+          : docTitle
         return (
           <Modal title={tpl?.label ?? '契約書'} open onClose={() => setDetail(null)}>
             <div className="space-y-4">
@@ -279,13 +284,13 @@ export default function ContractsPage() {
                   </button>
                   <button
                     className="btn-secondary text-sm"
-                    onClick={() => openDocumentWindow(docTitle, detail.body, false)}
+                    onClick={() => openDocumentWindow(docTitle, detail.body, false, fileName)}
                   >
                     プレビュー
                   </button>
                   <button
                     className="btn-primary text-sm"
-                    onClick={() => openDocumentWindow(docTitle, detail.body, true)}
+                    onClick={() => openDocumentWindow(docTitle, detail.body, true, fileName)}
                   >
                     印刷 / PDF化
                   </button>
