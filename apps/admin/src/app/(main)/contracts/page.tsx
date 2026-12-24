@@ -19,6 +19,8 @@ function suggestFromCustomer(field: ContractField, customer: DbCustomer): string
   if (field.label.includes('契約者') || field.label.includes('代表者')) {
     const primary = customer.customer_contacts.find(c => c.is_primary) ?? customer.customer_contacts[0]
     if (!primary) return ''
+    // パートナー契約は役職を「契約区分」側で差し込むので、氏名だけを返す（役職の二重表記を防ぐ）
+    if (field.token === '【代表者名】') return primary.name
     return [primary.title, primary.name].filter(Boolean).join('　')
   }
   if (field.label.includes('会社名') || field.label.includes('名称') || field.label.includes('氏名')) return customer.company_name
