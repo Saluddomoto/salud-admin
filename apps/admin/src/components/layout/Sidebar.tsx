@@ -7,12 +7,14 @@ import { usePathname } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchMyProfile, fetchMessages } from '@/lib/db'
 
-type NavItem = { href: string; label: string; icon: ReactNode; badge?: number; adminOnly?: boolean; executiveOnly?: boolean; external?: boolean }
+type NavItem = { href: string; label: string; icon: ReactNode; badge?: number; adminOnly?: boolean; executiveOnly?: boolean; subsidyViewerOnly?: boolean; external?: boolean }
 
 // 会社の共有フォルダ（社内ノウハウ・資料）
 const DRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/1lQOdZcEqPYtcYgGD8npWZ0X970ZoR_VO'
 // 営業・経営分析レポート（毎週月曜9時頃に自動更新されるArtifact）
 const ANALYSIS_REPORT_URL = 'https://claude.ai/code/artifact/136bb715-388d-46c8-9e9a-3a69a75f34bd'
+
+import { SUBSIDY_REVENUE_VIEWER_IDS } from '@/lib/subsidyViewers'
 
 const NAV_ITEMS: NavItem[] = [
   {
@@ -140,6 +142,15 @@ const NAV_ITEMS: NavItem[] = [
     href: '/revenue',
     label: '売上管理',
     adminOnly: true,
+    icon: (
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+        d="M9 19v-6a2 2 0 012-2h2a2 2 0 012 2v6m-9 0h14a1 1 0 001-1V7.828a1 1 0 00-.293-.707l-4.828-4.828A1 1 0 0012.172 2H5a1 1 0 00-1 1v15a1 1 0 001 1z" />
+    ),
+  },
+  {
+    href: '/subsidy-revenue',
+    label: '補助金事業の売上',
+    subsidyViewerOnly: true,
     icon: (
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
         d="M9 19v-6a2 2 0 012-2h2a2 2 0 012 2v6m-9 0h14a1 1 0 001-1V7.828a1 1 0 00-.293-.707l-4.828-4.828A1 1 0 0012.172 2H5a1 1 0 00-1 1v15a1 1 0 001 1z" />
@@ -305,7 +316,8 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
         <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
           {NAV_ITEMS.filter(item =>
             (!item.adminOnly || role === 'admin') &&
-            (!item.executiveOnly || isExecutive)
+            (!item.executiveOnly || isExecutive) &&
+            (!item.subsidyViewerOnly || role === 'admin' || SUBSIDY_REVENUE_VIEWER_IDS.includes(user?.id ?? ''))
           ).map(item => {
             const badge = item.href === '/inbox' ? inboxBadge : item.badge
             const className = `
