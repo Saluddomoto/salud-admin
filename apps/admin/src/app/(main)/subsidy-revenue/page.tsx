@@ -13,6 +13,8 @@ export default function SubsidyRevenuePage() {
   const [year, setYear] = useState(new Date().getFullYear())
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
+  const [view, setView] = useState<'list' | 'category'>('list')
+  const [filter, setFilter] = useState('')
 
   useEffect(() => {
     let current = true
@@ -33,6 +35,10 @@ export default function SubsidyRevenuePage() {
   const target = (data?.categories ?? []).reduce((s, c) => s + c.target, 0)
   const months = Array.from({ length: 12 }, (_, i) => sum(confirmed.filter(r => Number(r.date.slice(5, 7)) === i + 1)))
   const max = Math.max(...months, 1)
+  const names = [...new Set([...(data?.categories ?? []).map(c => c.name), ...rows.map(r => r.category)])]
+  // 年を切り替えてカテゴリが無くなった場合は「すべて」に戻す
+  const selected = names.includes(filter) ? filter : ''
+  const listed = selected ? rows.filter(r => r.category === selected) : rows
   const countOf = (key: 'count' | 'countWithForecast' | 'targetCount') => (data?.categories ?? []).reduce((s, c) => s + c[key], 0)
 
   return (
@@ -55,6 +61,22 @@ export default function SubsidyRevenuePage() {
             <div className="card p-4"><p className="text-xs text-slate-400">年間目標</p><p className="mt-1 text-2xl font-bold text-slate-900">{yen(target)}</p></div>
           </div>
 
+          <div className="flex gap-1 border-b border-slate-200">
+            {[{ key: 'list' as const, label: '案件一覧' }, { key: 'category' as const, label: 'カテゴリ別実績' }].map(t => (
+              <button
+                key={t.key}
+                onClick={() => setView(t.key)}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                  view === t.key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {view === 'category' && (
+            <>
           <div className="card overflow-x-auto p-4">
             <h3 className="mb-1 font-semibold text-slate-900">件数</h3>
             <p className="mb-3 text-xs text-slate-500">その年に売上のある顧客数です。基本料金と成功報酬が別の明細でも1件、実績報告サポートのみは数えません。</p>
@@ -114,40 +136,51 @@ export default function SubsidyRevenuePage() {
               ))}
             </div>
           </div>
+            </>
+          )}
 
-          <h3 className="font-semibold text-slate-900">明細（{rows.length}件）</h3>
-          {[...data.categories.map(c => c.name), ...new Set(rows.map(r => r.category))]
-            .filter((name, i, all) => all.indexOf(name) === i)
-            .map(name => {
-              const own = rows.filter(r => r.category === name)
-              if (!own.length) return null
-              return (
-                <div key={name} className="card overflow-x-auto p-4">
-                  <h4 className="mb-3 font-semibold text-slate-900">
-                    {name}
-                    <span className="ml-2 text-xs font-normal text-slate-500">
-                      明細{own.length}件・確定 {yen(sum(own.filter(r => r.status === 'confirmed')))}・確定＋見込み {yen(sum(own))}
-                    </span>
-                  </h4>
-                  <table className="w-full table-fixed whitespace-nowrap text-sm">
-                    <thead><tr className="border-b border-slate-100 text-xs text-slate-400">
-                      <th className="w-28 py-2 text-left">日付</th><th className="py-2 text-left">顧客</th>
-                      <th className="w-32 py-2 text-right">金額</th><th className="w-20 py-2 pl-3 text-left">区分</th>
-                    </tr></thead>
-                    <tbody>
-                      {own.map(r => (
-                        <tr key={r.id} className="border-b border-slate-50">
-                          <td className="py-2 pr-3">{r.date}</td>
-                          <td className="truncate py-2 pr-3">{r.payer}</td>
-                          <td className="py-2 text-right">{yen(r.amount)}</td>
-                          <td className="py-2 pl-3">{r.status === 'confirmed' ? '確定' : '見込み'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )
-            })}
+          {view === 'list' && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {['', ...names].map(name => (
+                  <button
+                    key={name || 'all'}
+                    onClick={() => setFilter(name)}
+                    className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+                      selected === name ? 'bg-brand-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {name || 'すべて'}（{name ? rows.filter(r => r.category === name).length : rows.length}）
+                  </button>
+                ))}
+              </div>
+
+              <div className="card overflow-x-auto p-4">
+                <p className="mb-3 text-xs text-slate-500">
+                  明細{listed.length}件・確定 {yen(sum(listed.filter(r => r.status === 'confirmed')))}・確定＋見込み {yen(sum(listed))}
+                </p>
+                <table className="w-full whitespace-nowrap text-sm">
+                  <thead><tr className="border-b border-slate-100 text-xs text-slate-400">
+                    <th className="py-2 text-left">日付</th><th className="py-2 text-left">顧客</th>
+                    {!selected && <th className="py-2 text-left">カテゴリ</th>}
+                    <th className="py-2 text-right">金額</th><th className="py-2 pl-3 text-left">区分</th>
+                  </tr></thead>
+                  <tbody>
+                    {listed.map(r => (
+                      <tr key={r.id} className="border-b border-slate-50">
+                        <td className="py-2 pr-3">{r.date}</td>
+                        <td className="py-2 pr-3">{r.payer}</td>
+                        {!selected && <td className="py-2 pr-3">{r.category}</td>}
+                        <td className="py-2 text-right">{yen(r.amount)}</td>
+                        <td className="py-2 pl-3">{r.status === 'confirmed' ? '確定' : '見込み'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!listed.length && <p className="py-6 text-center text-sm text-slate-400">明細はありません</p>}
+              </div>
+            </>
+          )}
         </>
       )}
     </div>
