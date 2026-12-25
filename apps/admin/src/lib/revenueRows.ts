@@ -105,7 +105,7 @@ export function deriveProjectRows(projects: DbProject[]): Row[] {
       // 成功報酬は採択が決まるまで金額も入金時期も不確定なので、常に見込み行として別出しする。
       // 基本料金・成功報酬とも未入力（契約条件が後決めのケース）なら、
       // カテゴリの平均単価（目標設定タブの単価）を1行の暫定額として出す。
-      const cat = matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '', p.result_at ?? p.deadline)
+      const cat = matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '')
       const baseFee = p.base_fee ?? 0
       const successFee = (p.subsidy_amount ?? p.applied_amount ?? 0) * ((p.success_fee_rate ?? 0) / 100)
       const stageLabel = p.status === 'submitted' ? '申請中' : '申請準備中'
@@ -113,7 +113,7 @@ export function deriveProjectRows(projects: DbProject[]): Row[] {
       const resultDate = p.result_at ?? p.deadline
 
       if (baseFee <= 0 && successFee <= 0) {
-        const amount = cat?.unitPrice ?? 0
+        const amount = matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '', resultDate)?.unitPrice ?? 0
         if (amount > 0 && resultDate) {
           rows.push({
             id: `project-${p.id}`,
