@@ -7,9 +7,11 @@ import { useAuth } from '@/hooks/useAuth'
 import {
   fetchContracts, insertContract, updateContract, deleteContract,
   fetchContractTemplates, updateContractTemplate,
-  fetchCustomers,
-  type DbContract, type DbContractTemplate, type DbCustomer,
+  fetchCustomers, fetchPartnerAgencies,
+  type DbContract, type DbContractTemplate, type DbCustomer, type DbPartnerAgency,
 } from '@/lib/db'
+import { AgencyCheck, AgencyFillPicker } from '@/components/contracts/AgencyPanels'
+import { kindOfTemplate } from '@/lib/agencyContract'
 import { renderContractBody, toReiwa, formatAmount, type ContractField } from '@/lib/contractTemplates'
 
 // テンプレートの差し込み項目ラベルから、顧客登録情報の対応する値を推測する
@@ -163,6 +165,7 @@ export default function ContractsPage() {
   const [contracts, setContracts] = useState<DbContract[]>([])
   const [templates, setTemplates] = useState<DbContractTemplate[]>([])
   const [customers, setCustomers] = useState<DbCustomer[]>([])
+  const [agencies,  setAgencies]  = useState<DbPartnerAgency[]>([])
   const [loading,   setLoading]   = useState(true)
   const [error,     setError]     = useState('')
 
@@ -181,6 +184,8 @@ export default function ContractsPage() {
       .finally(() => setLoading(false))
   }
   useEffect(load, [])
+  // 回答が取得できなくても、契約書の作成はそのまま使えるようにする
+  useEffect(() => { fetchPartnerAgencies().then(setAgencies).catch(() => setAgencies([])) }, [])
 
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6">
@@ -233,6 +238,7 @@ export default function ContractsPage() {
         <AddModal
           templates={templates}
           customers={customers}
+          agencies={agencies}
           onClose={() => setAddOpen(false)}
           onSaved={(c) => { setAddOpen(false); load(); setDetail(c) }}
         />
@@ -255,6 +261,9 @@ export default function ContractsPage() {
                 rows={14}
                 className="input resize-y whitespace-pre-wrap font-serif text-sm leading-normal"
               />
+              {tpl && detail.template_key.startsWith('partner_agreement') && (
+                <AgencyCheck agencies={agencies} fields={tpl.fields} values={detail.values} />
+              )}
               <div className="flex items-center justify-between border-t border-slate-100 pt-4">
                 {canDelete ? (
                   <button
@@ -339,9 +348,10 @@ export default function ContractsPage() {
   )
 }
 
-function AddModal({ templates, customers, onClose, onSaved }: {
+function AddModal({ templates, customers, agencies, onClose, onSaved }: {
   templates: DbContractTemplate[]
   customers: DbCustomer[]
+  agencies: DbPartnerAgency[]
   onClose: () => void
   onSaved: (c: DbContract) => void
 }) {
@@ -419,6 +429,16 @@ function AddModal({ templates, customers, onClose, onSaved }: {
           </select>
           <p className="mt-1 text-xs text-slate-400">{template.description}</p>
         </div>
+
+        {templateKey.startsWith('partner_agreement') && (
+          <AgencyFillPicker
+            key={templateKey}
+            agencies={agencies}
+            kind={kindOfTemplate(templateKey)}
+            fields={template.fields}
+            onFill={filled => setValues(prev => ({ ...prev, ...filled }))}
+          />
+        )}
 
         <CustomerFillPicker customers={customers} onPick={fillFromCustomer} />
 
