@@ -4,7 +4,7 @@
 import { addMonths, type DbProject, type DbRevenueEntry, type DbRecurringContract } from '@/lib/db'
 import {
   matchRevenueCategoryFromSubsidyName, buildCategoryAcceptanceStats, resolveAcceptanceRate,
-  businessLineOfCategory, type RevenueBusinessLine,
+  businessLineOfCategory, categoryForDate, type RevenueBusinessLine,
 } from '@/lib/revenueCategories'
 
 export type Row = {
@@ -105,7 +105,7 @@ export function deriveProjectRows(projects: DbProject[]): Row[] {
       // 成功報酬は採択が決まるまで金額も入金時期も不確定なので、常に見込み行として別出しする。
       // 基本料金・成功報酬とも未入力（契約条件が後決めのケース）なら、
       // カテゴリの平均単価（目標設定タブの単価）を1行の暫定額として出す。
-      const cat = matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '')
+      const cat = matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '', p.result_at ?? p.deadline)
       const baseFee = p.base_fee ?? 0
       const successFee = (p.subsidy_amount ?? p.applied_amount ?? 0) * ((p.success_fee_rate ?? 0) / 100)
       const stageLabel = p.status === 'submitted' ? '申請中' : '申請準備中'
@@ -170,7 +170,7 @@ export function deriveProjectRows(projects: DbProject[]): Row[] {
       }
     }
   }
-  return rows
+  return rows.map(r => ({ ...r, category: categoryForDate(r.category, r.entry_date) }))
 }
 
 // 補助金パイプライン(見込み、まだ申請準備にも入っていない案件)を
@@ -194,7 +194,7 @@ export function derivePipelineForecastRows(projects: DbProject[], ledger: DbReve
   for (const p of projects) {
     if (p.project_type !== 'subsidy') continue
     if (p.status !== 'planning') continue
-    const cat = matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '')
+    const cat = matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '', p.result_at ?? p.deadline)
     if (!cat) continue
     const rate = resolveAcceptanceRate(cat.acceptanceRate, acceptanceStats.get(cat.name))
     if (!rate) continue
@@ -256,7 +256,7 @@ export function deriveFutureContractForecastRows(contracts: DbRecurringContract[
 
 // 台帳(manual)＋案件由来の行を合わせた「売上台帳」全行（画面表示用のソートはしない）。
 export function buildLedgerRows(manual: DbRevenueEntry[], projects: DbProject[]): Row[] {
-  const manualRows: Row[] = manual.map(r => ({ ...r, source: 'manual' as const }))
+  const manualRows: Row[] = manual.map(r => ({ ...r, category: categoryForDate(r.category, r.entry_date), source: 'manual' as const }))
   return [...manualRows, ...deriveProjectRows(projects)]
 }
 

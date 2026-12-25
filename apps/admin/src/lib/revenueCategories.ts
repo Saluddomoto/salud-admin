@@ -42,6 +42,28 @@ export const REVENUE_CATEGORIES: RevenueCategory[] = [
 
 export const REVENUE_CATEGORY_NAMES = REVENUE_CATEGORIES.map(c => c.name)
 
+// 制度の一本化に合わせ、2027年からは2つのカテゴリを1つにまとめる。
+// 2026年までの目標と実績は、当時の2カテゴリのまま残す。
+export const MERGE_YEAR = 2027
+const MERGED_FROM = ['新事業進出補助金', 'ものづくり補助金']
+export const MERGED_CATEGORY: RevenueCategory = {
+  name: '新事業進出・ものづくり補助金',
+  annualTargetCount: 3, unitPrice: 1_000_000, costRate: 7 / 30, acceptanceRate: 0.4, businessLine: 'subsidy',
+}
+
+// その年に使うカテゴリ一覧（並び順は元の位置のまま）
+export function categoriesForYear(year: number): RevenueCategory[] {
+  if (year < MERGE_YEAR) return REVENUE_CATEGORIES
+  return REVENUE_CATEGORIES.flatMap(c =>
+    c.name === MERGED_FROM[0] ? [MERGED_CATEGORY] : MERGED_FROM.includes(c.name) ? [] : [c])
+}
+
+// 日付が2027年以降なら、旧カテゴリ名をまとめ後の名前に読み替える
+export function categoryForDate(categoryName: string, date: string | null | undefined): string {
+  if (!date || Number(date.slice(0, 4)) < MERGE_YEAR) return categoryName
+  return MERGED_FROM.includes(categoryName) ? MERGED_CATEGORY.name : categoryName
+}
+
 // 売上明細に紐づける経費の内訳カテゴリ（1明細につき1カテゴリ＋金額）。
 export const EXPENSE_CATEGORIES = ['外注費', '人件費', '広告費', '交通費', '消耗品費', 'その他'] as const
 export type ExpenseCategory = typeof EXPENSE_CATEGORIES[number]
@@ -50,6 +72,7 @@ export type ExpenseCategory = typeof EXPENSE_CATEGORIES[number]
 export const EXPENSE_VENDORS = ['栗原', '三戸部', '和家'] as const
 
 export function findRevenueCategory(name: string): RevenueCategory | null {
+  if (name === MERGED_CATEGORY.name) return MERGED_CATEGORY
   return REVENUE_CATEGORIES.find(c => c.name === name) ?? null
 }
 
@@ -73,13 +96,11 @@ const SUBSIDY_NAME_PATTERNS: [pattern: string, category: string][] = [
   ['新事業進出', '新事業進出補助金'],
 ]
 
-export function matchRevenueCategoryFromSubsidyName(subsidyName: string): RevenueCategory | null {
-  const exact = findRevenueCategory(subsidyName)
-  if (exact) return exact
-  for (const [pattern, category] of SUBSIDY_NAME_PATTERNS) {
-    if (subsidyName.includes(pattern)) return findRevenueCategory(category)
-  }
-  return null
+// date を渡すと、2027年以降はまとめ後のカテゴリを返す。
+export function matchRevenueCategoryFromSubsidyName(subsidyName: string, date?: string | null): RevenueCategory | null {
+  const name = REVENUE_CATEGORIES.find(c => c.name === subsidyName)?.name
+    ?? SUBSIDY_NAME_PATTERNS.find(([pattern]) => subsidyName.includes(pattern))?.[1]
+  return name ? findRevenueCategory(categoryForDate(name, date)) : null
 }
 
 export type CategoryAcceptanceStat = {
@@ -127,6 +148,16 @@ export function buildCategoryAcceptanceStats(
     if (entry.status !== 'confirmed') continue
     if (!map.has(entry.category)) continue // 案件管理に一件も無いカテゴリは対象外
     stat(entry.category).acceptedFromLedger++
+  }
+
+  // まとめ後カテゴリの採択率は、旧2カテゴリの実績も合算して出す
+  const parts = [...MERGED_FROM, MERGED_CATEGORY.name].flatMap(n => map.get(n) ?? [])
+  if (parts.length) {
+    const sum = (k: 'acceptedFromProjects' | 'acceptedFromLedger' | 'rejected' | 'pending') => parts.reduce((t, p) => t + p[k], 0)
+    map.set(MERGED_CATEGORY.name, {
+      acceptedFromProjects: sum('acceptedFromProjects'), acceptedFromLedger: sum('acceptedFromLedger'),
+      accepted: 0, rejected: sum('rejected'), pending: sum('pending'), decided: 0, actualRate: null,
+    })
   }
 
   for (const s of map.values()) {

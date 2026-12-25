@@ -19,7 +19,7 @@ import {
   type DbRevenueSettings, type DbRevenueCategoryTarget,
 } from '@/lib/db'
 import {
-  REVENUE_CATEGORIES, REVENUE_CATEGORY_NAMES, annualTargetAmount, BUSINESS_LINE_LABELS,
+  REVENUE_CATEGORY_NAMES, categoriesForYear, categoryForDate, annualTargetAmount, BUSINESS_LINE_LABELS,
   EXPENSE_CATEGORIES, EXPENSE_VENDORS, businessLineOfCategory,
   type RevenueCategory, type RevenueBusinessLine,
 } from '@/lib/revenueCategories'
@@ -362,7 +362,7 @@ export default function RevenuePage() {
   }, [year])
 
   const categories: RevenueCategory[] = useMemo(() => {
-    return REVENUE_CATEGORIES.map(def => {
+    return categoriesForYear(year).map(def => {
       const ov = categoryOverrides.find(c => c.category === def.name)
       if (!ov) return def
       return {
@@ -375,7 +375,7 @@ export default function RevenuePage() {
         memo: ov.memo ?? def.memo,
       }
     })
-  }, [categoryOverrides])
+  }, [categoryOverrides, year])
 
   const mergedSettings = useMemo(() => ({
     annual_target_amount: settingsOverride?.annual_target_amount ?? DEFAULT_SETTINGS.annual_target_amount,
@@ -455,7 +455,7 @@ export default function RevenuePage() {
   }, [])
 
   const rows: Row[] = useMemo(() => {
-    const manualRows: Row[] = manual.map(r => ({ ...r, source: 'manual' as const, customerId: r.customer_id }))
+    const manualRows: Row[] = manual.map(r => ({ ...r, category: categoryForDate(r.category, r.entry_date), source: 'manual' as const, customerId: r.customer_id }))
     const merged = [...manualRows, ...deriveProjectRows(projects)]
     const dir = sortDir === 'asc' ? 1 : -1
     return merged.sort((a, b) => {
@@ -491,14 +491,30 @@ export default function RevenuePage() {
   }, [rows, ledgerMonth, ledgerSearch])
   const ledgerSearchTotal = useMemo(() => ledgerRows.reduce((s, r) => s + r.amount_excl_tax, 0), [ledgerRows])
 
+  // 売上の入力欄: 日付の年によって選べるカテゴリが変わる
+  const [entryDateDraft, setEntryDateDraft] = useState('')
+  const [entryCategory, setEntryCategory] = useState('')
+  const entryCategoryNames = categoriesForYear(Number(entryDateDraft.slice(0, 4)) || new Date().getFullYear()).map(c => c.name)
+  const changeEntryDate = (date: string) => {
+    setEntryDateDraft(date)
+    if (date.length < 10 || Number(date.slice(0, 4)) < 2000) return
+    const next = categoryForDate(entryCategory, date)
+    const names = categoriesForYear(Number(date.slice(0, 4))).map(c => c.name)
+    setEntryCategory(names.includes(next) ? next : '')
+  }
+
   const openCreate = () => {
     setEditing(null)
+    setEntryDateDraft('')
+    setEntryCategory(REVENUE_CATEGORY_NAMES[0] ?? '')
     setExpenseCategoryDraft('')
     setExpenseVendorChoice('')
     setModalOpen(true)
   }
   const openEdit = (r: DbRevenueEntry) => {
     setEditing(r)
+    setEntryDateDraft(r.entry_date ?? '')
+    setEntryCategory(categoryForDate(r.category, r.entry_date))
     setExpenseCategoryDraft(r.expense_category ?? '')
     setExpenseVendorChoice(
       r.expense_vendor == null ? ''
@@ -1833,7 +1849,7 @@ export default function RevenuePage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">日付 *</label>
-              <input name="entry_date" type="date" required className="input" defaultValue={editing?.entry_date ?? ''} />
+              <input name="entry_date" type="date" required className="input" defaultValue={editing?.entry_date ?? ''} onChange={e => changeEntryDate(e.currentTarget.value)} />
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">顧客 *</label>
@@ -1858,8 +1874,9 @@ export default function RevenuePage() {
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">カテゴリ *</label>
-              <select name="category" required className="input" defaultValue={editing?.category ?? REVENUE_CATEGORY_NAMES[0]}>
-                {REVENUE_CATEGORY_NAMES.map(n => <option key={n} value={n}>{n}</option>)}
+              <select name="category" required className="input" value={entryCategory} onChange={e => setEntryCategory(e.currentTarget.value)}>
+                {!entryCategory && <option value="">選んでください</option>}
+                {entryCategoryNames.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
             <div>
