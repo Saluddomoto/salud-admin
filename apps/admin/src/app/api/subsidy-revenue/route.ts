@@ -34,6 +34,16 @@ export async function GET(req: Request) {
     ...derivePipelineForecastRows(projects.data, ledger.data),
   ].filter(r => r.entry_date?.startsWith(`${year}-`) && businessLineOfCategory(r.category) === 'subsidy')
 
+  // 件数は売上管理の「目標件数と実数」と同じ数え方: 売上のある顧客数（基本料金と成功報酬が別でも1件）。
+  // 実績報告サポートのみの売上は数えない。
+  const reportSupportIds = new Set(
+    projects.data.filter(p => (p.subsidy_name ?? '').includes('実績報告')).map(p => p.id))
+  const normalize = (name: string) => name.replace(/[\s　]|カ[）】)]|株式会社|\(株\)|（株）/g, '')
+  const countCustomers = (items: Row[]) => new Set(items
+    .filter(r => !(r.projectId && reportSupportIds.has(r.projectId))
+      && !(r.memo ?? '').includes('実績報告') && !r.id.startsWith('project-support-'))
+    .map(r => normalize(r.payer_name ?? '') || r.id)).size
+
   const categories = categoriesForYear(year)
     .filter(c => c.businessLine === 'subsidy')
     .map(c => {
@@ -41,7 +51,13 @@ export async function GET(req: Request) {
       const target = annualTargetAmount(o
         ? { ...c, annualTargetCount: Number(o.target_count), unitPrice: Number(o.unit_price), isMonthly: o.is_monthly }
         : c)
-      return { name: c.name, target }
+      const own = rows.filter(r => r.category === c.name)
+      return {
+        name: c.name, target,
+        targetCount: o ? Number(o.target_count) : c.annualTargetCount,
+        count: countCustomers(own.filter(r => r.status === 'confirmed')),
+        countWithForecast: countCustomers(own),
+      }
     })
 
   return NextResponse.json({
