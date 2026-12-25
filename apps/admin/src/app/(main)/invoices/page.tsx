@@ -829,6 +829,17 @@ export default function InvoicesPage() {
             canDelete={canDelete}
             onEdit={() => setEditing(detail)}
             onDuplicate={() => { setCopySource(detail); setDetail(null) }}
+            onConvert={() => {
+              // 見積書の内容を引き継いで請求書の作成画面を開く（保存するまで何も作られない）
+              const name = detail.billing_name.trim()
+              setCopySource({
+                ...detail,
+                doc_type: 'invoice',
+                greeting: null,
+                billing_name: /(御中|様)$/.test(name) ? name : `${name}　御中`,
+              })
+              setDetail(null)
+            }}
             onDeleted={() => { setDetail(null); load() }}
           />
         </Modal>
@@ -848,11 +859,12 @@ export default function InvoicesPage() {
   )
 }
 
-function DetailView({ invoice, canDelete, onEdit, onDuplicate, onDeleted }: {
+function DetailView({ invoice, canDelete, onEdit, onDuplicate, onConvert, onDeleted }: {
   invoice: DbInvoice
   canDelete: boolean
   onEdit: () => void
   onDuplicate: () => void
+  onConvert: () => void
   onDeleted: () => void
 }) {
   const { subtotal, tax, total } = computeTotals(invoice.items, invoice.tax_rate)
@@ -899,6 +911,9 @@ function DetailView({ invoice, canDelete, onEdit, onDuplicate, onDeleted }: {
         <div className="flex flex-wrap justify-end gap-2">
           <button className="btn-secondary text-sm" onClick={onEdit}>編集</button>
           <button className="btn-secondary text-sm" onClick={onDuplicate}>コピーして作成</button>
+          {invoice.doc_type === 'estimate' && (
+            <button className="btn-secondary text-sm" onClick={onConvert}>請求書にする</button>
+          )}
           <button className="btn-secondary text-sm" onClick={() => copyInvoiceToClipboard(invoice)}>テキストをコピー</button>
           <button className="btn-secondary text-sm" onClick={() => openInvoiceWindow(invoice, false)}>プレビュー</button>
           <button className="btn-primary text-sm" onClick={() => openInvoiceWindow(invoice, true)}>印刷 / PDF化</button>
