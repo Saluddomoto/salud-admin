@@ -12,7 +12,7 @@ import {
   type DbRevenueEntry, type DbRecurringContract, type DbTaskCompletion, type DbDashboardSettings,
   type DbSubsidyProgramDeadline,
 } from '@/lib/db'
-import { buildLedgerRows, derivePipelineForecastRows, deriveFutureContractForecastRows, sumRowsByBusinessLine } from '@/lib/revenueRows'
+import { buildLedgerRows, deriveFutureContractForecastRows, sumRowsByBusinessLine } from '@/lib/revenueRows'
 import { BUSINESS_LINE_LABELS } from '@/lib/revenueCategories'
 
 const EVENT_COLORS: Record<DbEvent['category'], string> = {
@@ -125,7 +125,6 @@ export default function DashboardPage() {
   const currentYear = now.getFullYear()
   const allRevenueRows = [
     ...buildLedgerRows(ledger, projects),
-    ...derivePipelineForecastRows(projects, ledger),
     ...deriveFutureContractForecastRows(contracts, currentYear),
   ]
   const thisYearRevenueRows = allRevenueRows.filter(
@@ -528,7 +527,7 @@ export default function DashboardPage() {
             <div className="rounded-xl bg-white/60 p-4">
               <p className="text-xs text-slate-500">確定＋見込み（{currentYear}年）</p>
               <p className="mt-1 text-2xl font-bold text-amber-600">{formatAmount(withForecastRevenueThisYear)}</p>
-              <p className="mt-0.5 text-[11px] text-slate-400">申請中・パイプライン案件を採択率で加重した見込みを含む</p>
+              <p className="mt-0.5 text-[11px] text-slate-400">申請済みの案件の見込みを含む</p>
               <div className="mt-2 flex gap-3 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
                 <span>{BUSINESS_LINE_LABELS.subsidy}: {formatAmount(withForecastByLine.subsidy)}</span>
                 <span>{BUSINESS_LINE_LABELS.web}: {formatAmount(withForecastByLine.web)}</span>

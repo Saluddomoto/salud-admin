@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { createAdminClient } from '@/lib/supabase-admin'
-import { buildLedgerRows, derivePipelineForecastRows, type Row } from '@/lib/revenueRows'
+import { buildLedgerRows, type Row } from '@/lib/revenueRows'
 import { annualTargetAmount, businessLineOfCategory, categoriesForYear } from '@/lib/revenueCategories'
 import { SUBSIDY_REVENUE_VIEWER_IDS } from '@/lib/subsidyViewers'
 
@@ -29,10 +29,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'データの取得に失敗しました' }, { status: 500 })
   }
 
-  const rows: Row[] = [
-    ...buildLedgerRows(ledger.data, projects.data),
-    ...derivePipelineForecastRows(projects.data, ledger.data),
-  ].filter(r => r.entry_date?.startsWith(`${year}-`) && businessLineOfCategory(r.category) === 'subsidy')
+  const rows: Row[] = buildLedgerRows(ledger.data, projects.data).filter(r => r.entry_date?.startsWith(`${year}-`) && businessLineOfCategory(r.category) === 'subsidy')
 
   // 件数は売上管理の「目標件数と実数」と同じ数え方: 売上のある顧客数（基本料金と成功報酬が別でも1件）。
   // 実績報告サポートのみの売上は数えない。

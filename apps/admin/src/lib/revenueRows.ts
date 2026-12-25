@@ -3,7 +3,7 @@
 // 共通の計算元 — ここを分けて重複実装すると、画面ごとに数字がズレる原因になる。
 import { addMonths, type DbProject, type DbRevenueEntry, type DbRecurringContract } from '@/lib/db'
 import {
-  matchRevenueCategoryFromSubsidyName, buildCategoryAcceptanceStats, resolveAcceptanceRate,
+  matchRevenueCategoryFromSubsidyName,
   businessLineOfCategory, categoryForDate, type RevenueBusinessLine,
 } from '@/lib/revenueCategories'
 
@@ -97,8 +97,7 @@ export function deriveProjectRows(projects: DbProject[]): Row[] {
       })
     } else if (p.status === 'submitted' || p.status === 'in_progress') {
       // 申請準備中・申請済みの案件は「採択されたらもらえる満額」を下書き（見込み）として台帳に出す。
-      // 採択率での加重はしない（それは月次集計側の別枠 = derivePipelineForecastRows が担う。
-      // in_progress/submitted はここで下書き行を出すぶん、そちらでは対象外にして二重計上を避ける）。
+      // 採択率での加重はしない。
       //
       // 基本料金は契約時点で入金される実額なので、案件に「基本料金 入金日」が入っていれば
       // その分だけ確定行として切り出す（WEB案件のpayment_received_dateと同じ考え方）。
@@ -170,56 +169,15 @@ export function deriveProjectRows(projects: DbProject[]): Row[] {
       }
     }
   }
-  return rows.map(r => ({ ...r, category: categoryForDate(r.category, r.entry_date) }))
+  // 売上の見込みに数えるのは申請した後の案件だけ。申請準備中の案件は、入金済み(確定)の行だけを残す。
+  const preparing = new Set(projects.filter(p => p.project_type !== 'web' && p.status === 'in_progress').map(p => p.id))
+  return rows
+    .filter(r => r.status === 'confirmed' || !preparing.has(r.projectId ?? ''))
+    .map(r => ({ ...r, category: categoryForDate(r.category, r.entry_date) }))
 }
 
-// 補助金パイプライン(見込み、まだ申請準備にも入っていない案件)を
-// カテゴリの採択率で加重し、売上予測(見込み)にのみ計上する。
-// 実際の入金が発生したわけではないため売上台帳の一覧には出さない。
-// 申請準備中(in_progress)・申請済み(submitted)はここでは扱わない — deriveProjectRows が
-// 満額の下書き行として売上台帳に直接出すため、ここに含めると月次集計が二重計上になる。
-//
-// 申請額(applied_amount)はクライアントが国に申請する補助金額であり
-// Saludの売上ではない。Saludの売上は「基本料金＋採択額×成功報酬率」
-// (採択済み案件と同じ式)。採択前は採択額が未確定なので申請額を代用し、
-// 成功報酬部分だけを採択率で加重する(基本料金は契約時に確定済みとみなし加重しない)。
-//
-// 加重に使う採択率は、/subsidies のカテゴリ別実績と同じ buildCategoryAcceptanceStats で
-// 決定件数(採択+不採択)を数え、一定数貯まったカテゴリは実績値を、そうでなければ
-// REVENUE_CATEGORIES の固定値(業界目安)を使う(resolveAcceptanceRate)。
-// つまり案件の不採択が記録されるほど、そのカテゴリの見込み売上は実態に近づく。
-export function derivePipelineForecastRows(projects: DbProject[], ledger: DbRevenueEntry[]): Row[] {
-  const acceptanceStats = buildCategoryAcceptanceStats(projects, ledger)
-  const rows: Row[] = []
-  for (const p of projects) {
-    if (p.project_type !== 'subsidy') continue
-    if (p.status !== 'planning') continue
-    const cat = matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '', p.result_at ?? p.deadline)
-    if (!cat) continue
-    const rate = resolveAcceptanceRate(cat.acceptanceRate, acceptanceStats.get(cat.name))
-    if (!rate) continue
-    const expectedSubsidyAmount = p.subsidy_amount ?? p.applied_amount ?? 0
-    const successFeePortion = expectedSubsidyAmount * ((p.success_fee_rate ?? 0) / 100)
-    const amount = Math.round((p.base_fee ?? 0) + successFeePortion * rate)
-    const date = p.result_at ?? p.deadline
-    if (amount <= 0 || !date) continue
-    const isActual = rate !== cat.acceptanceRate
-    rows.push({
-      id: `pipeline-${p.id}`,
-      entry_date: date,
-      payer_name: p.customers?.company_name ?? '—',
-      category: cat.name,
-      amount_excl_tax: amount,
-      status: 'forecast',
-      payment_due_date: null,
-      payment_received_date: null,
-      memo: `パイプライン見込み（採択率${Math.round(rate * 100)}%${isActual ? '・実績値' : ''}で加重）`,
-      source: 'project',
-      projectId: p.id,
-    })
-  }
-  return rows
-}
+// 案件進捗が「見込み」(申請準備に入る前)の案件は、申請の見込みであって売上の見込みではないので、
+// 売上予測にも件数にも含めない。
 
 // 月額契約は当月分までしか売上台帳(revenue_ledger)に反映しない(syncRecurringContracts)。
 // 今後も継続する前提のものなので、来月〜表示中の年の12月までは

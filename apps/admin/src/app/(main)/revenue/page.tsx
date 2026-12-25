@@ -24,7 +24,7 @@ import {
   EXPENSE_CATEGORIES, EXPENSE_VENDORS, businessLineOfCategory,
   type RevenueCategory, type RevenueBusinessLine,
 } from '@/lib/revenueCategories'
-import { deriveProjectRows, derivePipelineForecastRows, deriveFutureContractForecastRows, sumRowsByBusinessLine, type Row } from '@/lib/revenueRows'
+import { deriveProjectRows, deriveFutureContractForecastRows, sumRowsByBusinessLine, type Row } from '@/lib/revenueRows'
 
 const BUSINESS_LINES: RevenueBusinessLine[] = ['subsidy', 'web', 'other']
 
@@ -640,7 +640,7 @@ export default function RevenuePage() {
     for (const cat of categories) {
       table.set(cat.name, { confirmed: Array(12).fill(0), withForecast: Array(12).fill(0) })
     }
-    for (const r of [...rows, ...derivePipelineForecastRows(projects, manual), ...deriveFutureContractForecastRows(contracts, year)]) {
+    for (const r of [...rows, ...deriveFutureContractForecastRows(contracts, year)]) {
       const d = r.entry_date ? new Date(r.entry_date) : null
       if (!d || d.getFullYear() !== year) continue
       const mi = d.getMonth()
@@ -664,7 +664,7 @@ export default function RevenuePage() {
     const reportSupportProjectIds = new Set(
       projects.filter(p => (p.subsidy_name ?? '').includes('実績報告')).map(p => p.id)
     )
-    for (const r of [...rows, ...derivePipelineForecastRows(projects, manual), ...deriveFutureContractForecastRows(contracts, year)]) {
+    for (const r of [...rows, ...deriveFutureContractForecastRows(contracts, year)]) {
       const d = r.entry_date ? new Date(r.entry_date) : null
       if (!d || d.getFullYear() !== year) continue
       if ((r.projectId && reportSupportProjectIds.has(r.projectId)) || (r.memo ?? '').includes('実績報告') || r.id.startsWith('project-support-')) continue
@@ -696,7 +696,7 @@ export default function RevenuePage() {
   // 「売上予測」内訳モーダル内での区分タブ（確定実績のみのモーダルでは使わない）
   const [breakdownStatusTab, setBreakdownStatusTab] = useState<'all' | 'confirmed' | 'forecast'>('all')
   const yearRows = useMemo(() => {
-    return [...rows, ...derivePipelineForecastRows(projects, manual), ...deriveFutureContractForecastRows(contracts, year)]
+    return [...rows, ...deriveFutureContractForecastRows(contracts, year)]
       .filter(r => r.entry_date && new Date(r.entry_date).getFullYear() === year)
       .sort((a, b) => (a.entry_date < b.entry_date ? 1 : -1))
   }, [rows, projects, contracts, year])
@@ -1206,7 +1206,7 @@ export default function RevenuePage() {
             { key: 'confirmed' as const,    title: '月次実績（確定分のみ）', note: null },
             {
               key: 'withForecast' as const, title: '売上予測（確定＋見込み）',
-              note: '補助金の見込み〜準備中案件はカテゴリの採択率で加重、申請済み案件は採択時の満額をそのまま含めています',
+              note: '補助金案件の見込みは、申請済みの案件だけを採択時の満額で含めています',
             },
           ].map(block => (
             <div key={block.key} className="card overflow-x-auto p-0">
