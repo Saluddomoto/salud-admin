@@ -71,6 +71,15 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
   // 前月比は、前月までの累計との差（ポイント）
   const prev = ratio(total(operating.slice(0, -1)), total(gross.slice(0, -1)))
   const diff = kpi !== null && prev !== null ? Math.round((kpi - prev) * 10) / 10 : null
+  // 累計の経常利益（税引前）の配分モデル。赤字なら配分しない。端数は内部留保に寄せて合計を経常利益に一致させる
+  const profit = Math.max(total(ordinary), 0)
+  const share30 = Math.floor(profit * 0.3)
+  const allocation = [
+    { label: '人件費・人材還元', rate: 30, amount: share30 },
+    { label: '未来への投資', rate: 30, amount: share30 },
+    { label: '税金', rate: 30, amount: share30 },
+    { label: '内部留保', rate: 10, amount: profit - share30 * 3 },
+  ]
 
   return (
     <div className="flex flex-col gap-4">
@@ -125,6 +134,17 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
                     )}
                   </td>
                 </tr>
+                <tr className="border-t border-slate-200 text-xs text-slate-500">
+                  <td className="sticky left-0 bg-white pt-3 pb-1 pr-4 font-semibold" colSpan={1}>利益の配分モデル（累計の経常利益）</td>
+                  <td colSpan={months.length + 1} />
+                </tr>
+                {allocation.map(a => (
+                  <tr key={a.label} className="border-b border-slate-50 text-slate-700">
+                    <td className="sticky left-0 bg-white py-1.5 pl-3 pr-4">{a.label}（{a.rate}%）</td>
+                    {months.length > 0 && <td colSpan={months.length} />}
+                    <td className="px-2 py-1.5 text-right font-semibold">{num(a.amount)}</td>
+                  </tr>
+                ))}
               </tfoot>
             </table>
           </div>
