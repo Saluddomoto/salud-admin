@@ -78,6 +78,8 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
   // 前月比は、前月までの累計との差（ポイント）
   const prev = ratio(total(operating.slice(0, -1)), total(gross.slice(0, -1)))
   const diff = kpi !== null && prev !== null ? Math.round((kpi - prev) * 10) / 10 : null
+  // 営業利益のうち、目標の30%（粗利×30%）を超えた分を使えるお金とみなす。下回る場合はマイナス（不足額）
+  const surplus = total(operating) - Math.ceil(total(gross) * KPI_TARGET / 100)
   // 累計の経常利益（税引前）の配分モデル。赤字なら配分しない。端数は内部留保に寄せて合計を経常利益に一致させる
   const profit = Math.max(total(ordinary), 0)
   const share30 = Math.floor(profit * 0.3)
@@ -144,6 +146,13 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
                     )}
                   </td>
                 </tr>
+                {kpi !== null && (
+                  <tr className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
+                    <td className="sticky left-0 bg-slate-50 py-2 pr-4">{KPI_TARGET}%を超えて使えるお金<span className="ml-1 text-xs font-normal text-slate-500">（営業利益 − 粗利×{KPI_TARGET}%・減価償却と税金を引く前）</span></td>
+                    {months.length > 0 && <td colSpan={months.length} />}
+                    <td className={`px-2 py-2 text-right ${surplus < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{num(surplus)}</td>
+                  </tr>
+                )}
                 <tr className="border-t border-slate-200 text-xs text-slate-500">
                   <td className="sticky left-0 bg-white pt-3 pb-1 pr-4 font-semibold" colSpan={1}>利益の配分モデル（累計の経常利益）</td>
                   <td colSpan={months.length + 1} />
