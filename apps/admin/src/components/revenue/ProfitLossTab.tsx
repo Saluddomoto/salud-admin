@@ -9,6 +9,7 @@ type Entry = { month: string; code: string; name: string; amount: number; update
 
 const num = (n: number) => (n === 0 ? '—' : Math.round(n).toLocaleString())
 const total = (v: number[]) => v.reduce((a, b) => a + b, 0)
+const KPI_TARGET = 30 // 営業利益 ÷ 粗利 × 100 の目標（%以上）
 
 export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
   const [year, setYear] = useState(new Date().getFullYear())
@@ -64,6 +65,12 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
     { label: '当期純利益', values: net, strong: true },
   ]
   const updated = list.reduce((m, e) => (e.updated_at > m ? e.updated_at : m), '')
+  // 累計の 営業利益 ÷ 粗利（売上総利益）× 100。粗利が0以下なら比率が意味を持たないので出さない
+  const ratio = (op: number, gp: number) => (gp > 0 ? Math.round((op / gp) * 1000) / 10 : null)
+  const kpi = ratio(total(operating), total(gross))
+  // 前月比は、前月までの累計との差（ポイント）
+  const prev = ratio(total(operating.slice(0, -1)), total(gross.slice(0, -1)))
+  const diff = kpi !== null && prev !== null ? Math.round((kpi - prev) * 10) / 10 : null
 
   return (
     <div className="flex flex-col gap-4">
@@ -105,6 +112,20 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-900">
+                  <td className="sticky left-0 bg-slate-50 py-2 pr-4">営業利益 ÷ 粗利 × 100<span className="ml-1 text-xs font-normal text-slate-500">（目標{KPI_TARGET}%以上）</span></td>
+                  {months.length > 0 && <td colSpan={months.length} />}
+                  <td className={`px-2 py-2 text-right ${kpi !== null && kpi >= KPI_TARGET ? 'text-emerald-700' : 'bg-rose-50 text-rose-600'}`}>
+                    {kpi === null ? '▼ 粗利なし' : `${kpi >= KPI_TARGET ? '○' : '▼'} ${kpi.toFixed(1)}%`}
+                    {diff !== null && (
+                      <span className={`block text-xs font-normal ${diff < 0 ? 'text-rose-600' : 'text-slate-500'}`}>
+                        前月比 {diff > 0 ? '+' : diff < 0 ? '−' : '±'}{Math.abs(diff).toFixed(1)}pt
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
 
