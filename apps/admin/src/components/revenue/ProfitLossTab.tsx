@@ -4,17 +4,24 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase'
 import type { Row } from '@/lib/revenueRows'
+import { CashOutlook } from './CashOutlook'
 
 type Entry = { month: string; code: string; name: string; amount: number; updated_at: string }
 
 const num = (n: number) => (n === 0 ? '—' : Math.round(n).toLocaleString())
 const total = (v: number[]) => v.reduce((a, b) => a + b, 0)
 const KPI_TARGET = 30 // 営業利益 ÷ 粗利 × 100 の目標（%以上）
+const OWNER_ID = '488407d5-a0d2-4c49-a4ac-93fac2bbaab8' // 堂本さん。比率・配分・使えるお金はこの人だけに表示
 
 export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
   const [year, setYear] = useState(new Date().getFullYear())
   const [entries, setEntries] = useState<Entry[] | null>(null)
   const [error, setError] = useState('')
+  const [isOwner, setIsOwner] = useState(false)
+
+  useEffect(() => {
+    createClient().auth.getUser().then(({ data }) => setIsOwner(data.user?.id === OWNER_ID))
+  }, [])
 
   useEffect(() => {
     let current = true
@@ -81,6 +88,9 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
     { label: '内部留保', rate: 10, amount: profit - share30 * 3 },
   ]
 
+  // 毎月の固定費（役員報酬・法定福利費・地代家賃）は直近の月の実績
+  const fixedCost = series(c => c === '6211' || c === '6312' || c === '6215')[lastMonth - 1] ?? 0
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -121,7 +131,7 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
+              {isOwner && <tfoot>
                 <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-900">
                   <td className="sticky left-0 bg-slate-50 py-2 pr-4">営業利益 ÷ 粗利 × 100<span className="ml-1 text-xs font-normal text-slate-500">（目標{KPI_TARGET}%以上）</span></td>
                   {months.length > 0 && <td colSpan={months.length} />}
@@ -145,9 +155,11 @@ export function ProfitLossTab({ ledgerRows }: { ledgerRows: Row[] }) {
                     <td className="px-2 py-1.5 text-right font-semibold">{num(a.amount)}</td>
                   </tr>
                 ))}
-              </tfoot>
+              </tfoot>}
             </table>
           </div>
+
+          {isOwner && <CashOutlook year={year} fixedCost={fixedCost} allocationTotal={profit} />}
 
           <div className="card overflow-x-auto p-4">
             <h3 className="mb-1 font-semibold text-slate-900">会計の売上高と売上台帳の比較</h3>
