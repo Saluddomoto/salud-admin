@@ -114,6 +114,14 @@ const NAV_ITEMS: NavItem[] = [
     ),
   },
   {
+    href: '/organization',
+    label: '組織図',
+    icon: (
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+        d="M9 4h6v5H9zM3 15h6v5H3zM15 15h6v5h-6zM12 9v3m-6 3v-3h12v3" />
+    ),
+  },
+  {
     href: '/knowhow',
     label: 'ノウハウノート',
     icon: (
