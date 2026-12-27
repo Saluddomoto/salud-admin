@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase'
 const OWNER_ID = '488407d5-a0d2-4c49-a4ac-93fac2bbaab8' // 堂本さん。編集はこの人だけ（DB側のRLSでも制限）
 
 type Card = { id: string; name: string; duty: string; zone: string }
-type Chart = { scope: { s: string[]; c: string[] }; cards: Card[]; roles?: Record<string, string> }
+type Chart = { scope: { s: string[]; c: string[] }; cards: Card[]; roles?: Record<string, string>; partners?: { id: string; name: string }[] }
 
 const DIVISIONS = [
   { key: 's' as const, name: '補助金事業部', head: 'bg-sky-900', border: 'border-sky-900' },
@@ -19,7 +19,7 @@ const LEAD: [string, string] = ['lead', '責任者']
 const STAFF: [string, string] = ['staff', '担当者']
 const MEMBER: [string, string] = ['member', 'メンバー']
 const POSITIONS: Record<'s' | 'c', [string, string][]> = {
-  s: [LEAD, ['window', '補助金の窓口'], ['docs', '申請資料責任者'], ['adopt', '採択管理'], ['agency', '代理店管理'], STAFF, MEMBER],
+  s: [LEAD, ['window', '補助金の窓口'], ['docs', '申請資料責任者'], ['adopt', '採択管理'], ['after', '採択後サポート担当'], ['agency', '代理店管理'], STAFF, MEMBER],
   c: [LEAD, ['director', '制作ディレクター'], ['designer', 'デザイナー・コーダー'], ['maintenance', '保守・サポート担当'], ['system', 'システム開発担当'], STAFF, MEMBER],
 }
 
@@ -47,11 +47,12 @@ const DEFAULT_ROLES: Record<string, string> = {
   'c-designer': 'デザイン、サイトの構築',
   'c-maintenance': '公開後の更新、サーバーの保守、問い合わせ対応',
   'c-system': '社内システム・お客様向けシステムの開発と改修',
+  's-after': '採択後の交付申請・実績報告・補助金請求の支援',
   'newbiz': '新しいサービスの企画・立ち上げ',
   's-lead': '補助金事業の方針・進捗と売上の管理',
   's-window': '問い合わせ対応・初回相談・制度の案内',
   's-docs': '申請書類の作成管理・内容確認・期限管理',
-  's-adopt': '採択後の手続きと実績報告の管理',
+  's-adopt': '採択結果の確認、手続きの期限と進捗の管理',
   's-agency': '代理店との連絡・紹介案件と支払いの管理',
   's-staff': '担当案件の申請支援・お客様対応',
   's-member': '資料収集・入力などの申請サポート',
@@ -68,8 +69,8 @@ const DEFAULT_PLACE: Record<string, [string, string]> = {
   'f91ce16b-e9ff-43a9-bd7f-08477e90a1f5': ['c-member', 'WEB案件担当'],
 }
 
-function CardView({ card, editable, onChange, onRemove }: {
-  card: Card; editable: boolean; onChange: (patch: Partial<Card>) => void; onRemove: () => void
+function CardView({ card, editable, onChange, onCopy, onRemove }: {
+  card: Card; editable: boolean; onChange: (patch: Partial<Card>) => void; onCopy: () => void; onRemove: () => void
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: card.id, disabled: !editable })
   const field = 'w-full rounded bg-transparent px-1 focus:bg-slate-50 focus:outline focus:outline-1 focus:outline-sky-500'
@@ -83,7 +84,12 @@ function CardView({ card, editable, onChange, onRemove }: {
         <input className={`${field} text-sm font-semibold text-slate-900`} value={card.name} readOnly={!editable} onChange={e => onChange({ name: e.target.value })} />
         <input className={`${field} text-xs text-slate-500`} value={card.duty} readOnly={!editable} placeholder="担当を入力" onChange={e => onChange({ duty: e.target.value })} />
       </div>
-      {editable && <button className="self-start text-slate-300 hover:text-rose-600" onClick={onRemove} aria-label={`${card.name}のカードを外す`}>×</button>}
+      {editable && (
+        <div className="flex flex-col items-center justify-between">
+          <button className="text-slate-300 hover:text-rose-600" onClick={onRemove} title="外す" aria-label={`${card.name}のカードを外す`}>×</button>
+          <button className="text-slate-400 hover:text-sky-600" onClick={onCopy} title="コピー" aria-label={`${card.name}のカードをコピー`}>⧉</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -111,6 +117,7 @@ export default function OrganizationPage() {
   const [chart, setChart] = useState<Chart | null>(null)
   const [editable, setEditable] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [tab, setTab] = useState<'inside' | 'partners'>('inside')
   const [message, setMessage] = useState('')
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
 
@@ -121,10 +128,12 @@ export default function OrganizationPage() {
       setEditable(user?.id === OWNER_ID)
       const { data: saved, error } = await supabase.from('org_chart').select('data').maybeSingle()
       if (error) throw error
-      if (saved) return setChart(saved.data as Chart)
+      const stored = saved?.data as Partial<Chart> | undefined
+      if (stored?.cards) return setChart(stored as Chart)
       const { data: people, error: peopleError } = await supabase.from('profiles').select('id, full_name').eq('is_active', true).order('created_at')
       if (peopleError) throw peopleError
       setChart({
+        ...stored,
         scope: DEFAULT_SCOPE,
         cards: (people ?? []).map(p => ({ id: p.id, name: p.full_name, zone: DEFAULT_PLACE[p.id]?.[0] ?? 'pool', duty: DEFAULT_PLACE[p.id]?.[1] ?? '' })),
       })
@@ -149,6 +158,7 @@ export default function OrganizationPage() {
   })
   const cardsIn = (zone: string) => chart!.cards.filter(c => c.zone === zone).map(c => (
     <CardView key={c.id} card={c} editable={editable} onChange={p => patch(c.id, p)}
+      onCopy={() => update(ch => ({ ...ch, cards: [...ch.cards, { ...c, id: crypto.randomUUID() }] }))}
       onRemove={() => update(ch => ({ ...ch, cards: ch.cards.filter(x => x.id !== c.id) }))} />
   ))
 
@@ -162,10 +172,16 @@ export default function OrganizationPage() {
           {dirty && <span className="text-xs text-amber-600">未保存の変更があります</span>}
         </div>
       )}
+      <div className="flex gap-1 border-b border-slate-200">
+        {([['inside', '社内組織'], ['partners', '関係会社']] as const).map(([key, label]) => (
+          <button key={key} onClick={() => setTab(key)}
+            className={`px-4 py-2 text-sm font-semibold ${tab === key ? 'border-b-2 border-brand-600 text-brand-700' : 'text-slate-500'}`}>{label}</button>
+        ))}
+      </div>
       {message && <p className="text-sm text-slate-600">{message}</p>}
       {!chart && !message && <p className="text-sm text-slate-400">読み込み中…</p>}
 
-      {chart && (
+      {chart && tab === 'inside' && (
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>
           <div className="overflow-x-auto pb-2">
             <div className="min-w-[46rem]">
@@ -204,6 +220,33 @@ export default function OrganizationPage() {
                 ))}
               </div>
               <div className="mt-6"><Zone id="pool" duty="" label="未配置" className="border-slate-200">{cardsIn('pool')}</Zone></div>
+            </div>
+          </div>
+        </DndContext>
+      )}
+
+      {chart && tab === 'partners' && (
+        <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+          <div className="overflow-x-auto pb-2">
+            <div className="min-w-[46rem]">
+              <div className="mx-auto w-64 rounded-xl bg-slate-700 py-2.5 text-center font-semibold text-white">株式会社Salud</div>
+              <div className="mx-auto h-5 w-0.5 bg-slate-500" />
+              <div className="grid grid-cols-3 items-start gap-3">
+                {(chart.partners ?? []).map(p => (
+                  <div key={p.id}>
+                    {editable && (
+                      <input className="input mb-1 w-full text-center text-sm" value={p.name} aria-label="関係会社の名前"
+                        onChange={e => update(c => ({ ...c, partners: c.partners?.map(x => (x.id === p.id ? { ...x, name: e.target.value } : x)) }))} />
+                    )}
+                    <Zone id={p.id} {...dutyProps(p.id)} label={p.name} className="border-emerald-700">{cardsIn(p.id)}</Zone>
+                  </div>
+                ))}
+              </div>
+              {!chart.partners?.length && <p className="text-center text-sm text-slate-400">関係会社は未登録です。</p>}
+              {editable && (
+                <button className="btn-secondary mt-3 text-sm" onClick={() => update(c => ({ ...c, partners: [...(c.partners ?? []), { id: crypto.randomUUID(), name: '会社名' }] }))}>＋関係会社を追加</button>
+              )}
+              <div className="mt-6"><Zone id="pool" duty="" label="未配置（社内組織のタブからも移せます）" className="border-slate-200">{cardsIn('pool')}</Zone></div>
             </div>
           </div>
         </DndContext>
