@@ -73,29 +73,27 @@ function CardView({ card, editable, onChange, onCopy, onRemove }: {
   card: Card; editable: boolean; onChange: (patch: Partial<Card>) => void; onCopy: () => void; onRemove: () => void
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: card.id, disabled: !editable })
-  const field = 'w-full rounded bg-transparent px-1 focus:bg-slate-50 focus:outline focus:outline-1 focus:outline-sky-500'
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform) }}
-      className={`flex w-52 gap-1 rounded-lg border border-slate-300 bg-white p-2 text-left shadow-sm ${isDragging ? 'relative z-10 opacity-80' : ''}`}>
-      {editable && (
-        <button {...attributes} {...listeners} className="cursor-grab touch-none px-0.5 text-slate-400" aria-label={`${card.name}を移動`}>⠿</button>
-      )}
-      <div className="min-w-0 flex-1">
-        <input className={`${field} text-sm font-semibold text-slate-900`} value={card.name} readOnly={!editable} onChange={e => onChange({ name: e.target.value })} />
-        <input className={`${field} text-xs text-slate-500`} value={card.duty} readOnly={!editable} placeholder="担当を入力" onChange={e => onChange({ duty: e.target.value })} />
-      </div>
-      {editable && (
-        <div className="flex flex-col items-center justify-between">
-          <button className="text-slate-300 hover:text-rose-600" onClick={onRemove} title="外す" aria-label={`${card.name}のカードを外す`}>×</button>
-          <button className="text-slate-400 hover:text-sky-600" onClick={onCopy} title="コピー" aria-label={`${card.name}のカードをコピー`}>⧉</button>
-        </div>
+      className={`inline-flex max-w-full items-center gap-0.5 rounded-md border border-slate-300 bg-white px-1.5 py-0.5 shadow-sm ${isDragging ? 'relative z-10 opacity-80' : ''}`}>
+      {editable ? (
+        <>
+          <button {...attributes} {...listeners} className="cursor-grab touch-none text-xs text-slate-400" aria-label={`${card.name}を移動`}>⠿</button>
+          <input className="min-w-0 rounded bg-transparent px-0.5 text-xs font-semibold text-slate-900 focus:bg-slate-50" style={{ width: `${Math.max(card.name.length, 2) + 1}em` }}
+            value={card.name} aria-label="名前" onChange={e => onChange({ name: e.target.value })} />
+          <button className="text-xs text-slate-400 hover:text-sky-600" onClick={onCopy} title="コピー" aria-label={`${card.name}のカードをコピー`}>⧉</button>
+          <button className="text-xs text-slate-300 hover:text-rose-600" onClick={onRemove} title="外す" aria-label={`${card.name}のカードを外す`}>×</button>
+        </>
+      ) : (
+        <span className="truncate text-xs font-semibold text-slate-900">{card.name}</span>
       )}
     </div>
   )
 }
 
-function Zone({ id, label, className = '', duty, onDuty, children }: {
-  id: string; label: string; className?: string; duty: string; onDuty?: (v: string) => void; children: ReactNode
+function Zone({ id, label, className = '', duty, onDuty, names, onAdd, children }: {
+  id: string; label: string; className?: string; duty: string; onDuty?: (v: string) => void
+  names?: string[]; onAdd?: (name: string) => void; children: ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id })
   return (
@@ -106,15 +104,29 @@ function Zone({ id, label, className = '', duty, onDuty, children }: {
       ) : (
         duty && <p className="mb-1 text-center text-xs text-slate-500">{duty}</p>
       )}
-      <div ref={setNodeRef} className={`flex min-h-[4rem] flex-wrap justify-center gap-2 rounded-lg border border-dashed p-1 ${isOver ? 'border-sky-500 bg-sky-50' : 'border-slate-200'}`}>
+      <div ref={setNodeRef} className={`flex min-h-[2.5rem] items-start content-start flex-wrap justify-center gap-2 rounded-lg border border-dashed p-1 ${isOver ? 'border-sky-500 bg-sky-50' : 'border-slate-200'}`}>
         {children}
       </div>
+      {onAdd && (
+        <select className="mt-1 w-full rounded border border-slate-200 bg-white py-0.5 text-center text-xs text-slate-500" value="" aria-label={`${label}に追加`}
+          onChange={e => onAdd(e.target.value)}>
+          <option value="" disabled>＋追加</option>
+          {names?.map(n => <option key={n} value={n}>{n}</option>)}
+          <option value="名前">新しい名前を入力</option>
+        </select>
+      )}
     </div>
   )
 }
 
 export default function OrganizationPage() {
-  const [chart, setChart] = useState<Chart | null>(null)
+  const thisYear = new Date().getFullYear()
+  const [years, setYears] = useState<Record<string, Chart> | null>(null) // 年度（1〜12月）ごとの組織図
+  const [year, setYear] = useState(thisYear)
+  const chart = years?.[year] ?? null
+  // コピー元は、表示中の年度より前で一番新しい年度。なければ一番古い年度
+  const saved = Object.keys(years ?? {}).map(Number).sort((a, b) => a - b)
+  const source = saved.filter(y => y < year).pop() ?? saved[0]
   const [editable, setEditable] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [tab, setTab] = useState<'inside' | 'partners'>('inside')
@@ -126,27 +138,32 @@ export default function OrganizationPage() {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
       setEditable(user?.id === OWNER_ID)
-      const { data: saved, error } = await supabase.from('org_chart').select('data').maybeSingle()
+      const { data: row, error } = await supabase.from('org_chart').select('data').maybeSingle()
       if (error) throw error
-      const stored = saved?.data as Partial<Chart> | undefined
-      if (stored?.cards) return setChart(stored as Chart)
+      const stored = row?.data as (Partial<Chart> & { years?: Record<string, Chart> }) | undefined
+      if (stored?.years) return setYears(stored.years)
+      // 年度に分ける前に保存した内容は、今年の分として扱う
+      if (stored?.cards) return setYears({ [thisYear]: stored as Chart })
       const { data: people, error: peopleError } = await supabase.from('profiles').select('id, full_name').eq('is_active', true).order('created_at')
       if (peopleError) throw peopleError
-      setChart({
-        ...stored,
-        scope: DEFAULT_SCOPE,
-        cards: (people ?? []).map(p => ({ id: p.id, name: p.full_name, zone: DEFAULT_PLACE[p.id]?.[0] ?? 'pool', duty: DEFAULT_PLACE[p.id]?.[1] ?? '' })),
+      setYears({
+        [thisYear]: {
+          ...stored,
+          scope: DEFAULT_SCOPE,
+          cards: (people ?? []).map(p => ({ id: p.id, name: p.full_name, zone: DEFAULT_PLACE[p.id]?.[0] ?? 'pool', duty: DEFAULT_PLACE[p.id]?.[1] ?? '' })),
+        },
       })
     }
     load().catch(e => setMessage(`読み込みに失敗しました：${e.message}`))
-  }, [])
+  }, [thisYear])
 
-  const update = (fn: (c: Chart) => Chart) => { setChart(c => (c ? fn(c) : c)); setDirty(true); setMessage('') }
+  const update = (fn: (c: Chart) => Chart) => { setYears(all => (all?.[year] ? { ...all, [year]: fn(all[year]) } : all)); setDirty(true); setMessage('') }
+  const copyYear = () => { setYears(all => (all && source !== undefined ? { ...all, [year]: structuredClone(all[source]!) } : all)); setDirty(true); setMessage('') }
   const patch = (id: string, p: Partial<Card>) => update(c => ({ ...c, cards: c.cards.map(x => (x.id === id ? { ...x, ...p } : x)) }))
   const onDragEnd = ({ active, over }: DragEndEvent) => { if (over) patch(String(active.id), { zone: String(over.id) }) }
 
   const save = async () => {
-    const { error } = await createClient().from('org_chart').upsert({ id: 1, data: chart, updated_at: new Date().toISOString() })
+    const { error } = await createClient().from('org_chart').upsert({ id: 1, data: { years }, updated_at: new Date().toISOString() })
     if (error) return setMessage(`保存に失敗しました：${error.message}`)
     setDirty(false)
     setMessage('保存しました')
@@ -155,6 +172,8 @@ export default function OrganizationPage() {
   const dutyProps = (zone: string) => ({
     duty: chart?.roles?.[zone] ?? DEFAULT_ROLES[zone] ?? '',
     onDuty: editable ? (v: string) => update(c => ({ ...c, roles: { ...c.roles, [zone]: v } })) : undefined,
+    names: Array.from(new Set((chart?.cards ?? []).map(c => c.name))),
+    onAdd: editable ? (name: string) => update(c => ({ ...c, cards: [...c.cards, { id: crypto.randomUUID(), name, duty: '', zone }] })) : undefined,
   })
   const cardsIn = (zone: string) => chart!.cards.filter(c => c.zone === zone).map(c => (
     <CardView key={c.id} card={c} editable={editable} onChange={p => patch(c.id, p)}
@@ -165,6 +184,17 @@ export default function OrganizationPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="組織図" description="事業部ごとの役割と業務範囲" />
+      <div className="flex items-center gap-3">
+        <button className="btn-secondary text-sm" onClick={() => setYear(y => y - 1)}>← {year - 1}年度</button>
+        <span className="text-sm font-semibold text-slate-700">{year}年度</span>
+        <button className="btn-secondary text-sm" onClick={() => setYear(y => y + 1)}>{year + 1}年度 →</button>
+      </div>
+      {years && !chart && (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-slate-500">
+          {year}年度の組織図はまだありません。
+          {editable && <button className="btn-primary text-sm" onClick={copyYear}>{source}年度をコピーして作る</button>}
+        </div>
+      )}
       {editable && chart && (
         <div className="flex flex-wrap items-center gap-3">
           <button className="btn-primary text-sm" disabled={!dirty} onClick={save}>保存</button>
@@ -179,7 +209,7 @@ export default function OrganizationPage() {
         ))}
       </div>
       {message && <p className="text-sm text-slate-600">{message}</p>}
-      {!chart && !message && <p className="text-sm text-slate-400">読み込み中…</p>}
+      {!years && !message && <p className="text-sm text-slate-400">読み込み中…</p>}
 
       {chart && tab === 'inside' && (
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>
@@ -188,7 +218,7 @@ export default function OrganizationPage() {
               <Zone id="top" {...dutyProps('top')} label="代表" className="mx-auto w-64 border-slate-600">{cardsIn('top')}</Zone>
               <div className="mx-auto h-5 w-0.5 bg-slate-500" />
               <p className="mb-1 text-center text-xs text-slate-400">全社の役割（代表直轄）</p>
-              <div className="grid grid-cols-5 items-start gap-2 [&_.w-52]:w-full">
+              <div className="grid grid-cols-5 items-start gap-2">
                 {COMPANY.map(([id, label]) => (
                   <Zone key={id} id={id} {...dutyProps(id)} label={label} className="border-slate-400">{cardsIn(id)}</Zone>
                 ))}
