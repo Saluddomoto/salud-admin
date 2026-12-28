@@ -47,7 +47,7 @@ export const REVENUE_CATEGORY_NAMES = REVENUE_CATEGORIES.map(c => c.name)
 export const MERGE_YEAR = 2027
 const MERGED_FROM = ['新事業進出補助金', 'ものづくり補助金']
 export const MERGED_CATEGORY: RevenueCategory = {
-  name: '新事業進出・ものづくり補助金',
+  name: '新事業進出・ものづくり商業サービス補助金',
   annualTargetCount: 3, unitPrice: 1_000_000, costRate: 7 / 30, acceptanceRate: 0.4, businessLine: 'subsidy',
 }
 
