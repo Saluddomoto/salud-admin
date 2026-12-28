@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { createAdminClient } from '@/lib/supabase-admin'
 import { buildLedgerRows, type Row } from '@/lib/revenueRows'
-import { annualTargetAmount, businessLineOfCategory, categoriesForYear } from '@/lib/revenueCategories'
+import {
+  annualTargetAmount, businessLineOfCategory, categoriesForYear,
+  categoryForDate, matchRevenueCategoryFromSubsidyName,
+} from '@/lib/revenueCategories'
 import { SUBSIDY_REVENUE_VIEWER_IDS } from '@/lib/subsidyViewers'
 
 export const dynamic = 'force-dynamic'
@@ -57,7 +60,33 @@ export async function GET(req: Request) {
       }
     })
 
+  // 申請件数・採択件数は案件から数える。年は申請の締切日（未入力なら登録日）の年。
+  // 申請準備中・見込み・失注、融資サポート、実績報告サポートだけの案件は数えない。
+  const applied = projects.data.filter(p => {
+    const name: string = p.subsidy_name ?? ''
+    const reportOnly = p.support_items?.includes('実績報告サポート') && !p.applied_amount && !p.base_fee
+    return p.project_type !== 'web' && ['submitted', 'accepted', 'rejected', 'completed'].includes(p.status)
+      && !name.includes('実績報告') && !name.includes('融資') && !reportOnly
+      && String(p.deadline ?? p.created_at).startsWith(`${year}-`)
+  }).map(p => ({
+    status: p.status as string,
+    category: categoryForDate(matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '')?.name ?? 'その他', p.deadline ?? p.created_at),
+  }))
+  const tally = (items: typeof applied) => ({
+    applied: items.length,
+    accepted: items.filter(a => a.status === 'accepted' || a.status === 'completed').length,
+    rejected: items.filter(a => a.status === 'rejected').length,
+    waiting: items.filter(a => a.status === 'submitted').length,
+  })
+  const applications = {
+    total: tally(applied),
+    categories: [...new Set(applied.map(a => a.category))]
+      .map(name => ({ name, ...tally(applied.filter(a => a.category === name)) }))
+      .sort((a, b) => b.applied - a.applied),
+  }
+
   return NextResponse.json({
+    applications,
     categories,
     rows: rows
       .map(r => ({

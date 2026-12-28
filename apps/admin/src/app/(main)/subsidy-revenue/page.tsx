@@ -4,10 +4,13 @@ import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 
 type Item = { id: string; date: string; payer: string; category: string; amount: number; status: 'confirmed' | 'forecast' }
-type Data = { categories: { name: string; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
+type Tally = { applied: number; accepted: number; rejected: number; waiting: number }
+type Data = { applications: { total: Tally; categories: (Tally & { name: string })[] }; categories: { name: string; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
 
 const yen = (n: number) => `¥${Math.round(n).toLocaleString()}`
 const sum = (items: Item[]) => items.reduce((s, r) => s + r.amount, 0)
+// 採択率は結果が出た案件（採択＋不採択）に対する割合。結果待ちは含めない
+const rate = (t: Tally) => (t.accepted + t.rejected ? `${Math.round(t.accepted / (t.accepted + t.rejected) * 100)}%` : '—')
 
 export default function SubsidyRevenuePage() {
   const [year, setYear] = useState(new Date().getFullYear())
@@ -59,6 +62,29 @@ export default function SubsidyRevenuePage() {
             <div className="card p-4"><p className="text-xs text-slate-400">確定</p><p className="mt-1 text-2xl font-bold text-emerald-600">{yen(sum(confirmed))}</p></div>
             <div className="card p-4"><p className="text-xs text-slate-400">確定＋見込み</p><p className="mt-1 text-2xl font-bold text-amber-600">{yen(sum(rows))}</p></div>
             <div className="card p-4"><p className="text-xs text-slate-400">年間目標</p><p className="mt-1 text-2xl font-bold text-slate-900">{yen(target)}</p></div>
+          </div>
+
+          <div className="card overflow-x-auto p-4">
+            <h3 className="mb-1 font-semibold text-slate-900">申請件数・採択件数</h3>
+            <p className="mb-3 text-xs text-slate-500">申請の締切日が{year}年の案件です。採択率は結果が出た案件で計算します。</p>
+            <table className="w-full whitespace-nowrap text-sm">
+              <thead><tr className="border-b border-slate-100 text-xs text-slate-400">
+                <th className="py-2 text-left">カテゴリ</th><th className="py-2 text-right">申請件数</th><th className="py-2 text-right">採択件数</th>
+                <th className="py-2 text-right">不採択</th><th className="py-2 text-right">結果待ち</th><th className="py-2 text-right">採択率</th>
+              </tr></thead>
+              <tbody>
+                {[...data.applications.categories, { name: '合計', ...data.applications.total }].map(t => (
+                  <tr key={t.name} className={`border-b border-slate-50 ${t.name === '合計' ? 'font-semibold text-slate-900' : ''}`}>
+                    <td className="py-2">{t.name}</td>
+                    <td className="py-2 text-right">{t.applied}件</td>
+                    <td className="py-2 text-right">{t.accepted}件</td>
+                    <td className="py-2 text-right">{t.rejected}件</td>
+                    <td className="py-2 text-right">{t.waiting}件</td>
+                    <td className="py-2 text-right">{rate(t)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
 
           <div className="flex gap-1 border-b border-slate-200">
