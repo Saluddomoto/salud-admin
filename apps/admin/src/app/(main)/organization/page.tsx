@@ -31,6 +31,13 @@ const COMPANY: [string, string][] = [
   ['finance', '財務担当'], ['billing', '経理・請求担当'], ['marketing', 'マーケティング担当'], ['compliance', 'コンプライアンス担当'], ['info', '情報管理担当'], ['ga', '総務・労務担当'], ['hr', '採用・教育担当'], ['newbiz', '新規事業'],
 ]
 
+// 全社の役割は3つのグループに色分けして表示する
+const COMPANY_GROUPS = [
+  { name: 'お金・総務', bg: 'bg-indigo-100', color: 'bg-indigo-700', border: 'border-l-indigo-700', text: 'text-indigo-700', ids: ['finance', 'billing', 'ga'] },
+  { name: '成長・人づくり', bg: 'bg-pink-100', color: 'bg-pink-700', border: 'border-l-pink-700', text: 'text-pink-700', ids: ['marketing', 'hr', 'newbiz'] },
+  { name: '守り・情報', bg: 'bg-slate-200', color: 'bg-slate-600', border: 'border-l-slate-600', text: 'text-slate-700', ids: ['compliance', 'info'] },
+]
+
 const DEFAULT_SCOPE: Chart['scope'] = {
   s: ['補助金の相談・制度の選定', '事業計画書の作成と申請の支援', '採択管理（交付申請・実績報告サポート）', '融資サポート', '代理店管理（紹介先との連携を含む）'],
   c: ['ホームページ制作', 'SEO支援・保守', 'コラム・LP・チラシの制作', 'ウェブ集客の相談'],
@@ -110,25 +117,33 @@ function CardView({ card, editable, selected, movingFrom, onSelect, onRename, on
 }
 
 // card は補助金事業部の枠（左寄せ）。指定しなければ中央寄せの枠
-function Zone({ id, label, className = '', card = false, labelClass = 'text-slate-700', duty, onDuty, names, onAdd, onPick, children }: {
-  id: string; label: string; className?: string; card?: boolean; labelClass?: string; duty: string; onDuty?: (v: string) => void
+function Zone({ id, label, className = '', card = false, compact = false, dark = false, labelClass = 'text-slate-700', duty, onDuty, names, onAdd, onPick, children }: {
+  id: string; label: string; className?: string; card?: boolean; compact?: boolean; dark?: boolean; labelClass?: string; duty: string; onDuty?: (v: string) => void
   names?: string[]; onAdd?: (name: string) => void; onPick?: () => void; children: ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id })
   const align = card ? '' : 'text-center'
   return (
-    <div className={`bg-white p-2 ${card ? 'rounded-lg' : 'rounded-xl border-2'} ${className}`}>
+    <div className={`p-2 ${dark ? 'bg-slate-800' : 'bg-white'} ${card ? 'rounded-lg' : 'rounded-xl border-2'} ${className}`}>
       <p className={`text-sm font-semibold ${align} ${labelClass}`}>{label}</p>
       {onDuty ? (
-        <textarea className={`mb-1 w-full resize-none rounded bg-transparent px-1 text-xs text-slate-500 hover:bg-slate-50 focus:bg-slate-50 ${align}`} rows={card ? 3 : 2} value={duty} placeholder="業務内容を入力" aria-label={`${label}の業務内容`} onChange={e => onDuty(e.target.value)} />
+        <textarea className={`mb-1 w-full resize-none rounded bg-transparent px-1 text-xs ${dark ? 'text-slate-300 hover:bg-slate-700 focus:bg-slate-700' : 'text-slate-500 hover:bg-slate-50 focus:bg-slate-50'} ${align}`} rows={card ? 3 : 2} value={duty} placeholder="業務内容を入力" aria-label={`${label}の業務内容`} onChange={e => onDuty(e.target.value)} />
       ) : (
-        duty && <p className={`mb-1 text-xs text-slate-500 ${align}`}>{duty}</p>
+        duty && <p className={`mb-1 text-xs ${dark ? 'text-slate-300' : 'text-slate-500'} ${align}`}>{duty}</p>
       )}
       <div ref={setNodeRef} onClick={onPick}
-        className={`flex min-h-[2.5rem] flex-wrap content-start items-start gap-2 rounded-lg border border-dashed p-1 ${card ? '' : 'justify-center'} ${isOver || onPick ? 'cursor-pointer border-sky-500 bg-sky-50' : 'border-slate-200'}`}>
+        className={`flex flex-wrap content-start items-center gap-2 rounded-lg border border-dashed p-1 ${compact ? 'min-h-[2rem]' : 'min-h-[2.5rem]'} ${card ? '' : 'justify-center'} ${isOver || onPick ? 'cursor-pointer border-sky-500 bg-sky-50' : compact || dark ? 'border-transparent' : 'border-slate-200'}`}>
         {children}
+        {onAdd && compact && (
+          <select className="ml-auto w-16 rounded border border-slate-200 bg-white text-xs text-slate-400" value="" aria-label={`${label}に追加`}
+            onClick={e => e.stopPropagation()} onChange={e => onAdd(e.target.value)}>
+            <option value="" disabled>＋追加</option>
+            {names?.map(n => <option key={n} value={n}>{n}</option>)}
+            <option value="名前">新しい名前を入力</option>
+          </select>
+        )}
       </div>
-      {onAdd && (
+      {onAdd && !compact && (
         <select className={`mt-1 w-full rounded border border-slate-200 bg-white py-0.5 text-xs text-slate-500 ${align}`} value="" aria-label={`${label}に追加`}
           onChange={e => onAdd(e.target.value)}>
           <option value="" disabled>＋追加</option>
@@ -262,12 +277,17 @@ export default function OrganizationPage() {
           {editable && <p className="text-xs text-slate-500">名前をクリックしてから移したい枠をクリックすると移動します。選んでいる札の ✎ で名前の変更、⧉ でコピー（兼務）、× で取り外しができます。変えたあとは「保存」を押してください。</p>}
           <div className="overflow-x-auto pb-2">
             <div className="min-w-[62rem]">
-              <Zone id="top" {...dutyProps('top')} label="代表" className="mx-auto w-64 border-slate-600">{cardsIn('top')}</Zone>
+              <Zone id="top" {...dutyProps('top')} label="代表" dark labelClass="text-white" className="mx-auto w-72 border-slate-800">{cardsIn('top')}</Zone>
               <div className="mx-auto h-5 w-0.5 bg-slate-500" />
               <p className="mb-1 text-center text-xs text-slate-400">全社の役割（代表直轄）</p>
-              <div className="grid grid-cols-4 items-start gap-2">
-                {COMPANY.map(([id, label]) => (
-                  <Zone key={id} id={id} {...dutyProps(id)} label={label} className="border-slate-400">{cardsIn(id)}</Zone>
+              <div className="grid grid-cols-3 items-start gap-3">
+                {COMPANY_GROUPS.map(g => (
+                  <div key={g.name} className={`flex flex-col gap-2 rounded-xl p-2 ${g.bg}`}>
+                    <h3 className={`rounded-lg py-2 text-center text-sm font-semibold text-white ${g.color}`}>{g.name}</h3>
+                    {g.ids.map(id => (
+                      <Zone key={id} id={id} {...dutyProps(id)} label={COMPANY.find(c => c[0] === id)![1]} card compact labelClass={g.text} className={`border-l-4 ${g.border}`}>{cardsIn(id)}</Zone>
+                    ))}
+                  </div>
                 ))}
               </div>
               <div className="mx-auto h-5 w-0.5 bg-slate-500" />
