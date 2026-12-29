@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { isJapaneseHoliday } from '@/lib/holidays'
 import { Modal } from '@/components/Modal'
@@ -234,11 +234,14 @@ export default function SchedulePage() {
   const rangeFrom = view === 'term' ? termFrom : view === 'month' ? monthFrom : weekFrom
   const rangeTo   = view === 'term' ? termTo   : view === 'month' ? monthTo   : weekTo
 
+  // 期間を続けて切り替えたとき、前の期間の読み込み結果で上書きしないようにする
+  const latestLoad = useRef(0)
   const load = useCallback(() => {
+    const id = ++latestLoad.current
     setLoading(true)
     fetchEvents(rangeFrom, rangeTo)
-      .then(setEvents)
-      .finally(() => setLoading(false))
+      .then(list => { if (id === latestLoad.current) setEvents(list) })
+      .finally(() => { if (id === latestLoad.current) setLoading(false) })
   }, [rangeFrom, rangeTo])
 
   useEffect(load, [load])
