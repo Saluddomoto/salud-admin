@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Modal } from '@/components/Modal'
-import { deleteEvent, fetchEvents, fetchMyProfile, fetchProfiles, insertEvent, updateEvent, type DbEvent, type DbProfile } from '@/lib/db'
+import { deleteEvent, fetchDashboardSettings, fetchEvents, fetchMyProfile, fetchProfiles, insertEvent, updateEvent, type DbEvent, type DbProfile } from '@/lib/db'
 
 const WEEK_DAYS = ['月', '火', '水', '木', '金', '土', '日']
 
@@ -138,6 +138,14 @@ export default function SchedulePage() {
   const [syncing, setSyncing] = useState(false)
   const [repeat, setRepeat] = useState('none')
   const [myId, setMyId] = useState('')
+  const [meetUrl, setMeetUrl] = useState('')
+
+  // 週例MTGの会議室（ダッシュボードの Meet 欄と共通）。会議室のURLのときだけボタンを出す
+  useEffect(() => {
+    fetchDashboardSettings()
+      .then(d => setMeetUrl(/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(d?.meet_url ?? '') ? d!.meet_url! : ''))
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     fetchMyProfile().then(p => setMyId(p?.id ?? '')).catch(() => {})
@@ -317,6 +325,9 @@ export default function SchedulePage() {
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6">
       <PageHeader title="スケジュール" description={rangeLabel}>
+        {meetUrl && (
+          <a href={meetUrl} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm">週例MTGに入室</a>
+        )}
         <div className="inline-flex rounded-lg border border-slate-200 p-1">
           <button
             className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${view === 'members' ? 'bg-brand-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}
