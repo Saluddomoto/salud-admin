@@ -196,6 +196,7 @@ export default function OrganizationPage() {
   const [dirty, setDirty] = useState(false)
   const [tab, setTab] = useState<'inside' | 'partners'>('inside')
   const [message, setMessage] = useState('')
+  const [showCreative, setShowCreative] = useState(true) // クリエイティブ事業部の開閉
   const [picked, setPicked] = useState<string | null>(null) // クリックで選んでいる札
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
 
@@ -321,7 +322,7 @@ export default function OrganizationPage() {
               </div>
               <div className="mx-auto h-5 w-0.5 bg-slate-500" />
 
-              <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,1fr)] items-start">
+              <div className={`grid items-start ${showCreative ? 'grid-cols-[minmax(0,3fr)_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)_9rem]'}`}>
                 <div className="relative px-2 pt-5">
                   {/* 代表から2つの事業部へ分かれる線 */}
                   <div className="absolute left-1/2 right-0 top-0 h-0.5 bg-slate-500" />
@@ -354,7 +355,12 @@ export default function OrganizationPage() {
                   {/* 代表から2つの事業部へ分かれる線 */}
                   <div className="absolute left-0 right-1/2 top-0 h-0.5 bg-slate-500" />
                   <div className="absolute left-1/2 top-0 h-5 w-0.5 -translate-x-1/2 bg-slate-500" />
-                              <h2 className="rounded-xl bg-amber-700 py-2.5 text-center font-semibold text-white">クリエイティブ事業部</h2>
+                              <button className={`w-full rounded-xl bg-amber-700 py-2.5 text-center font-semibold text-white hover:bg-amber-800 ${showCreative ? '' : 'text-xs'}`}
+                  aria-expanded={showCreative} onClick={() => setShowCreative(v => !v)}>
+                  クリエイティブ事業部
+                  <span className="block text-xs font-normal">{showCreative ? '▲ クリックで閉じる' : '▼ クリックで表示'}</span>
+                </button>
+                {showCreative && (<>
                 <p className="mb-1 mt-2 text-xs text-slate-400">業務範囲</p>
                 {editable ? (
                   <textarea className="input w-full text-sm" rows={Math.max(chart.scope.c.length, 3)} value={chart.scope.c.join('\n')}
@@ -370,6 +376,7 @@ export default function OrganizationPage() {
                     <Zone id={`c-${key}`} {...dutyProps(`c-${key}`)} label={label} className="border-amber-700">{cardsIn(`c-${key}`)}</Zone>
                   </div>
                 ))}
+                </>)}
                 </div>
               </div>
 
