@@ -9,19 +9,22 @@ import { createClient } from '@/lib/supabase'
 const OWNER_ID = '488407d5-a0d2-4c49-a4ac-93fac2bbaab8' // 堂本さん。編集はこの人だけ（DB側のRLSでも制限）
 
 type Card = { id: string; name: string; duty: string; zone: string }
-type Chart = { scope: { s: string[]; c: string[] }; cards: Card[]; roles?: Record<string, string>; partners?: { id: string; name: string }[] }
+type Job = { id: string; name: string; detail: string } // ほしい人材（求人カード）。札は同じ名前のカード
+type Chart = { scope: { s: string[]; c: string[] }; cards: Card[]; roles?: Record<string, string>; partners?: { id: string; name: string }[]; jobs?: Job[] }
 
-const DIVISIONS = [
-  { key: 's' as const, name: '補助金事業部', head: 'bg-sky-900', border: 'border-sky-900' },
-  { key: 'c' as const, name: 'クリエイティブ事業部', head: 'bg-amber-700', border: 'border-amber-700' },
+// 補助金事業部は部門ごとの列で表示する（[枠のID, 見出し]）
+const DEPARTMENTS = [
+  { key: 'sales', name: '営業部門', head: '責任者：堂本', bg: 'bg-sky-100', color: 'bg-sky-700', border: 'border-l-sky-700', text: 'text-sky-700',
+    positions: [['s-planning', '営業企画'], ['s-marketing', 'マーケティング'], ['s-sales', '営業'], ['s-agency', '代理店管理'], ['s-case', '代理店の案件対応'], ['s-first', '初回面談']] },
+  { key: 'docs', name: '資料作成部門', head: '責任者：栗原淳', bg: 'bg-emerald-100', color: 'bg-emerald-700', border: 'border-l-emerald-700', text: 'text-emerald-700',
+    positions: [['s-docs', '責任者'], ['s-member', '申請書類の作成'], ['s-support', 'サポート'], ['s-adopt', '採択管理'], ['s-after', '採択後サポート']] },
+  { key: 'loan', name: '融資サポート', head: null, bg: 'bg-amber-100', color: 'bg-amber-700', border: 'border-l-amber-700', text: 'text-amber-700',
+    positions: [['s-loan', '融資の担当']] },
 ]
 const LEAD: [string, string] = ['lead', '責任者']
 const STAFF: [string, string] = ['staff', '担当者']
 const MEMBER: [string, string] = ['member', 'メンバー']
-const POSITIONS: Record<'s' | 'c', [string, string][]> = {
-  s: [LEAD, ['window', '補助金の窓口'], ['docs', '申請資料責任者'], ['adopt', '採択管理'], ['after', '採択後サポート担当'], ['agency', '代理店管理'], STAFF, MEMBER],
-  c: [LEAD, ['director', '制作ディレクター'], ['designer', 'デザイナー・コーダー'], ['maintenance', '保守・サポート担当'], ['system', 'システム開発担当'], STAFF, MEMBER],
-}
+const CREATIVE: [string, string][] = [LEAD, ['director', '制作ディレクター'], ['designer', 'デザイナー・コーダー'], ['maintenance', '保守・サポート担当'], ['system', 'システム開発担当'], STAFF, MEMBER]
 
 // 代表の直下に置く全社の役割
 const COMPANY: [string, string][] = [
@@ -47,15 +50,21 @@ const DEFAULT_ROLES: Record<string, string> = {
   'c-designer': 'デザイン、サイトの構築',
   'c-maintenance': '公開後の更新、サーバーの保守、問い合わせ対応',
   'c-system': '社内システム・お客様向けシステムの開発と改修',
-  's-after': '採択後の交付申請・実績報告・補助金請求の支援',
   'newbiz': '新しいサービスの企画・立ち上げ',
-  's-lead': '補助金事業の方針・進捗と売上の管理',
-  's-window': '問い合わせ対応・初回相談・制度の案内',
-  's-docs': '申請書類の作成管理・内容確認・期限管理',
-  's-adopt': '採択結果の確認、手続きの期限と進捗の管理',
-  's-agency': '代理店との連絡・紹介案件と支払いの管理',
-  's-staff': '担当案件の申請支援・お客様対応',
-  's-member': '資料収集・入力などの申請サポート',
+  's-lead': '事業部の方針と全体の責任',
+  's-goal': '件数・売上・採択率の目標設定と、進み具合の確認',
+  's-planning': '営業方針と施策の企画、提携先の開拓',
+  's-marketing': '広告・DM配信・LP・コラムによる集客と数値の確認',
+  's-sales': '代理店・見込み客への営業、商談、提案',
+  's-agency': '代理店の募集・契約、連絡、紹介料の支払い',
+  's-case': '紹介案件の相談対応、制度の提案、受注',
+  's-first': '問い合わせ対応、初回のヒアリング、ヒアリングシートの記入',
+  's-docs': '担当者の振り分け、内容の確認、期限と品質の管理',
+  's-member': '事業計画書の作成、修正、お客様への確認',
+  's-support': '必要書類の収集、入力、進捗の記録',
+  's-adopt': '採択結果の確認、交付申請の期限管理',
+  's-after': '交付申請、実績報告、補助金請求の支援',
+  's-loan': '融資の相談、金融機関との調整',
   'c-lead': '制作の方針・品質と納期の管理',
   'marketing': '集客・SEO・コラムや広告の企画と数値の確認',
   'c-staff': '担当案件の制作・お客様対応',
@@ -69,46 +78,58 @@ const DEFAULT_PLACE: Record<string, [string, string]> = {
   'f91ce16b-e9ff-43a9-bd7f-08477e90a1f5': ['c-member', 'WEB案件担当'],
 }
 
-function CardView({ card, editable, onChange, onCopy, onRemove }: {
-  card: Card; editable: boolean; onChange: (patch: Partial<Card>) => void; onCopy: () => void; onRemove: () => void
+// 札をクリックして選び、移したい枠をクリックすると移動する（ドラッグでも移動できる）
+function CardView({ card, editable, selected, movingFrom, onSelect, onRename, onCopy, onRemove }: {
+  card: Card; editable: boolean; selected: boolean; movingFrom: string | null
+  onSelect: () => void; onRename: (name: string) => void; onCopy: () => void; onRemove: () => void
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: card.id, disabled: !editable })
+  const job = card.name.startsWith('求人')
+  const color = job
+    ? (selected ? 'border-rose-700 bg-rose-700 text-white' : 'border-dashed border-rose-600 bg-rose-50 text-rose-700')
+    : (selected ? 'border-sky-600 bg-sky-600 text-white' : 'border-slate-300 bg-white text-slate-900')
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform) }}
-      className={`inline-flex max-w-full items-center gap-0.5 rounded-md border border-slate-300 bg-white px-1.5 py-0.5 shadow-sm ${isDragging ? 'relative z-10 opacity-80' : ''}`}>
-      {editable ? (
-        <>
-          <button {...attributes} {...listeners} className="cursor-grab touch-none text-xs text-slate-400" aria-label={`${card.name}を移動`}>⠿</button>
-          <input className="min-w-0 rounded bg-transparent px-0.5 text-xs font-semibold text-slate-900 focus:bg-slate-50" style={{ width: `${Math.max(card.name.length, 2) + 1}em` }}
-            value={card.name} aria-label="名前" onChange={e => onChange({ name: e.target.value })} />
-          <button className="text-xs text-slate-400 hover:text-sky-600" onClick={onCopy} title="コピー" aria-label={`${card.name}のカードをコピー`}>⧉</button>
-          <button className="text-xs text-slate-300 hover:text-rose-600" onClick={onRemove} title="外す" aria-label={`${card.name}のカードを外す`}>×</button>
-        </>
-      ) : (
-        <span className="truncate text-xs font-semibold text-slate-900">{card.name}</span>
+      className={`inline-flex max-w-full items-center gap-1 rounded-full border px-3 py-0.5 shadow-sm ${color} ${isDragging ? 'relative z-10 opacity-80' : ''}`}>
+      <button {...(editable ? { ...attributes, ...listeners } : {})} disabled={!editable}
+        className={`truncate text-xs font-semibold ${editable ? 'cursor-pointer touch-none' : ''}`}
+        onClick={e => {
+          if (movingFrom !== null && movingFrom !== card.zone) return // 別の枠の札なら、その枠へ移す
+          e.stopPropagation()
+          onSelect()
+        }}>{card.name}</button>
+      {editable && selected && (
+        <span className="flex gap-1 text-xs" onClick={e => e.stopPropagation()}>
+          <button onClick={() => { const name = prompt('名前を入力', card.name)?.trim(); if (name) onRename(name) }} title="名前を変える" aria-label={`${card.name}の名前を変える`}>✎</button>
+          <button onClick={onCopy} title="コピー（兼務）" aria-label={`${card.name}のカードをコピー`}>⧉</button>
+          <button onClick={onRemove} title="外す" aria-label={`${card.name}のカードを外す`}>×</button>
+        </span>
       )}
     </div>
   )
 }
 
-function Zone({ id, label, className = '', duty, onDuty, names, onAdd, children }: {
-  id: string; label: string; className?: string; duty: string; onDuty?: (v: string) => void
-  names?: string[]; onAdd?: (name: string) => void; children: ReactNode
+// card は補助金事業部の枠（左寄せ）。指定しなければ中央寄せの枠
+function Zone({ id, label, className = '', card = false, labelClass = 'text-slate-700', duty, onDuty, names, onAdd, onPick, children }: {
+  id: string; label: string; className?: string; card?: boolean; labelClass?: string; duty: string; onDuty?: (v: string) => void
+  names?: string[]; onAdd?: (name: string) => void; onPick?: () => void; children: ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id })
+  const align = card ? '' : 'text-center'
   return (
-    <div className={`rounded-xl border-2 bg-white p-2 ${className}`}>
-      <p className="text-center text-sm font-semibold text-slate-700">{label}</p>
+    <div className={`bg-white p-2 ${card ? 'rounded-lg' : 'rounded-xl border-2'} ${className}`}>
+      <p className={`text-sm font-semibold ${align} ${labelClass}`}>{label}</p>
       {onDuty ? (
-        <textarea className="mb-1 w-full resize-none rounded px-1 text-center text-xs text-slate-500 focus:bg-slate-50" rows={2} value={duty} placeholder="業務内容を入力" onChange={e => onDuty(e.target.value)} />
+        <textarea className={`mb-1 w-full resize-none rounded bg-transparent px-1 text-xs text-slate-500 hover:bg-slate-50 focus:bg-slate-50 ${align}`} rows={2} value={duty} placeholder="業務内容を入力" aria-label={`${label}の業務内容`} onChange={e => onDuty(e.target.value)} />
       ) : (
-        duty && <p className="mb-1 text-center text-xs text-slate-500">{duty}</p>
+        duty && <p className={`mb-1 text-xs text-slate-500 ${align}`}>{duty}</p>
       )}
-      <div ref={setNodeRef} className={`flex min-h-[2.5rem] items-start content-start flex-wrap justify-center gap-2 rounded-lg border border-dashed p-1 ${isOver ? 'border-sky-500 bg-sky-50' : 'border-slate-200'}`}>
+      <div ref={setNodeRef} onClick={onPick}
+        className={`flex min-h-[2.5rem] flex-wrap content-start items-start gap-2 rounded-lg border border-dashed p-1 ${card ? '' : 'justify-center'} ${isOver || onPick ? 'cursor-pointer border-sky-500 bg-sky-50' : 'border-slate-200'}`}>
         {children}
       </div>
       {onAdd && (
-        <select className="mt-1 w-full rounded border border-slate-200 bg-white py-0.5 text-center text-xs text-slate-500" value="" aria-label={`${label}に追加`}
+        <select className={`mt-1 w-full rounded border border-slate-200 bg-white py-0.5 text-xs text-slate-500 ${align}`} value="" aria-label={`${label}に追加`}
           onChange={e => onAdd(e.target.value)}>
           <option value="" disabled>＋追加</option>
           {names?.map(n => <option key={n} value={n}>{n}</option>)}
@@ -131,6 +152,7 @@ export default function OrganizationPage() {
   const [dirty, setDirty] = useState(false)
   const [tab, setTab] = useState<'inside' | 'partners'>('inside')
   const [message, setMessage] = useState('')
+  const [picked, setPicked] = useState<string | null>(null) // クリックで選んでいる札
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
 
   useEffect(() => {
@@ -169,17 +191,41 @@ export default function OrganizationPage() {
     setMessage('保存しました')
   }
 
+  const pickedCard = chart?.cards.find(c => c.id === picked)
+  const moveTo = (zone: string) => (pickedCard && pickedCard.zone !== zone
+    ? () => { patch(pickedCard.id, { zone }); setPicked(null) }
+    : undefined)
   const dutyProps = (zone: string) => ({
     duty: chart?.roles?.[zone] ?? DEFAULT_ROLES[zone] ?? '',
     onDuty: editable ? (v: string) => update(c => ({ ...c, roles: { ...c.roles, [zone]: v } })) : undefined,
     names: Array.from(new Set((chart?.cards ?? []).map(c => c.name))),
     onAdd: editable ? (name: string) => update(c => ({ ...c, cards: [...c.cards, { id: crypto.randomUUID(), name, duty: '', zone }] })) : undefined,
+    onPick: moveTo(zone),
   })
-  const cardsIn = (zone: string) => chart!.cards.filter(c => c.zone === zone).map(c => (
-    <CardView key={c.id} card={c} editable={editable} onChange={p => patch(c.id, p)}
-      onCopy={() => update(ch => ({ ...ch, cards: [...ch.cards, { ...c, id: crypto.randomUUID() }] }))}
-      onRemove={() => update(ch => ({ ...ch, cards: ch.cards.filter(x => x.id !== c.id) }))} />
-  ))
+  const cardView = (c: Card) => (
+    <CardView key={c.id} card={c} editable={editable} selected={picked === c.id} movingFrom={pickedCard?.zone ?? null}
+      onSelect={() => setPicked(p => (p === c.id ? null : c.id))}
+      onRename={name => patch(c.id, { name })}
+      onCopy={() => { update(ch => ({ ...ch, cards: [...ch.cards, { ...c, id: crypto.randomUUID() }] })); setPicked(null) }}
+      onRemove={() => { update(ch => ({ ...ch, cards: ch.cards.filter(x => x.id !== c.id) })); setPicked(null) }} />
+  )
+  const cardsIn = (zone: string) => chart!.cards.filter(c => c.zone === zone).map(cardView)
+  // どの枠にもない札（枠を作り替えた場合など）は未配置に表示する
+  const zones = new Set<string>(['top', 'pool', 's-lead', 's-goal', ...COMPANY.map(([id]) => id), ...CREATIVE.map(([key]) => `c-${key}`),
+    ...DEPARTMENTS.flatMap(d => d.positions.map(([id]) => id!)), ...(chart?.partners ?? []).map(p => p.id)])
+  const unplaced = () => chart!.cards.filter(c => c.zone === 'pool' || !zones.has(c.zone)).map(cardView)
+
+  const addJob = () => update(c => {
+    const used = new Set((c.jobs ?? []).map(j => j.name))
+    let n = 0
+    while (used.has(`求人${String.fromCharCode(65 + n)}`)) n++
+    const name = `求人${String.fromCharCode(65 + n)}`
+    return {
+      ...c,
+      jobs: [...(c.jobs ?? []), { id: crypto.randomUUID(), name, detail: '職種：\n経験：　稼働：　条件：' }],
+      cards: [...c.cards, { id: crypto.randomUUID(), name, duty: '', zone: 'pool' }],
+    }
+  })
 
   return (
     <div className="flex flex-col gap-4">
@@ -213,8 +259,9 @@ export default function OrganizationPage() {
 
       {chart && tab === 'inside' && (
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+          {editable && <p className="text-xs text-slate-500">名前をクリックしてから移したい枠をクリックすると移動します。選んでいる札の ✎ で名前の変更、⧉ でコピー（兼務）、× で取り外しができます。変えたあとは「保存」を押してください。</p>}
           <div className="overflow-x-auto pb-2">
-            <div className="min-w-[46rem]">
+            <div className="min-w-[62rem]">
               <Zone id="top" {...dutyProps('top')} label="代表" className="mx-auto w-64 border-slate-600">{cardsIn('top')}</Zone>
               <div className="mx-auto h-5 w-0.5 bg-slate-500" />
               <p className="mb-1 text-center text-xs text-slate-400">全社の役割（代表直轄）</p>
@@ -224,32 +271,86 @@ export default function OrganizationPage() {
                 ))}
               </div>
               <div className="mx-auto h-5 w-0.5 bg-slate-500" />
-              <div className="grid grid-cols-2 items-start">
-                {DIVISIONS.map((d, i) => (
-                  <div key={d.key} className="relative px-4 pt-5">
-                    {/* 代表から2つの事業部へ分かれる線 */}
-                    <div className={`absolute top-0 h-0.5 bg-slate-500 ${i === 0 ? 'left-1/2 right-0' : 'left-0 right-1/2'}`} />
-                    <div className="absolute left-1/2 top-0 h-5 w-0.5 -translate-x-1/2 bg-slate-500" />
-                    <h2 className={`rounded-xl py-2.5 text-center font-semibold text-white ${d.head}`}>{d.name}</h2>
-                    <p className="mb-1 mt-2 text-xs text-slate-400">業務範囲</p>
-                    {editable ? (
-                      <textarea className="input w-full text-sm" rows={Math.max(chart.scope[d.key].length, 3)} value={chart.scope[d.key].join('\n')}
-                        onChange={e => update(c => ({ ...c, scope: { ...c.scope, [d.key]: e.target.value.split('\n') } }))} />
-                    ) : (
-                      <ul className="list-disc rounded-lg bg-slate-100 py-2 pl-6 pr-3 text-sm text-slate-700">
-                        {chart.scope[d.key].filter(t => t.trim()).map((t, n) => <li key={n}>{t}</li>)}
-                      </ul>
-                    )}
-                    {POSITIONS[d.key].map(([key, label]) => (
-                      <div key={key}>
-                        <div className="mx-auto h-5 w-0.5 bg-slate-500" />
-                        <Zone id={`${d.key}-${key}`} {...dutyProps(`${d.key}-${key}`)} label={label} className={d.border}>{cardsIn(`${d.key}-${key}`)}</Zone>
+
+              <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,1fr)] items-start">
+                <div className="relative px-2 pt-5">
+                  {/* 代表から2つの事業部へ分かれる線 */}
+                  <div className="absolute left-1/2 right-0 top-0 h-0.5 bg-slate-500" />
+                  <div className="absolute left-1/2 top-0 h-5 w-0.5 -translate-x-1/2 bg-slate-500" />
+              <h2 className="rounded-xl bg-sky-900 py-2.5 text-center font-semibold text-white">補助金事業部</h2>
+              <div className="mt-2 flex flex-col gap-2">
+                <Zone id="s-lead" {...dutyProps('s-lead')} label="補助金事業部 責任者" className="border-sky-900">{cardsIn('s-lead')}</Zone>
+                <Zone id="s-goal" {...dutyProps('s-goal')} label="進捗・目標管理" className="border-slate-400">{cardsIn('s-goal')}</Zone>
+                <div className="grid grid-cols-3 items-start gap-3">
+                  {DEPARTMENTS.map(d => (
+                    <div key={d.key} className={`flex flex-col gap-2 rounded-xl p-2 ${d.bg}`}>
+                      <div className={`rounded-lg py-2 text-center font-semibold text-white ${d.color}`}>
+                        <h3>{d.name}</h3>
+                        {d.head && (editable ? (
+                          <input className="w-full bg-transparent text-center text-xs" aria-label={`${d.name}の責任者`} value={chart.roles?.[`head-${d.key}`] ?? d.head}
+                            onChange={e => update(c => ({ ...c, roles: { ...c.roles, [`head-${d.key}`]: e.target.value } }))} />
+                        ) : (
+                          <p className="text-xs">{chart.roles?.[`head-${d.key}`] ?? d.head}</p>
+                        ))}
                       </div>
-                    ))}
+                      {d.positions.map(([id, label]) => (
+                        <Zone key={id} id={id!} {...dutyProps(id!)} label={label!} card labelClass={d.text} className={`border-l-4 ${d.border}`}>{cardsIn(id!)}</Zone>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+                </div>
+                <div className="relative px-2 pt-5">
+                  {/* 代表から2つの事業部へ分かれる線 */}
+                  <div className="absolute left-0 right-1/2 top-0 h-0.5 bg-slate-500" />
+                  <div className="absolute left-1/2 top-0 h-5 w-0.5 -translate-x-1/2 bg-slate-500" />
+                              <h2 className="rounded-xl bg-amber-700 py-2.5 text-center font-semibold text-white">クリエイティブ事業部</h2>
+                <p className="mb-1 mt-2 text-xs text-slate-400">業務範囲</p>
+                {editable ? (
+                  <textarea className="input w-full text-sm" rows={Math.max(chart.scope.c.length, 3)} value={chart.scope.c.join('\n')}
+                    onChange={e => update(c => ({ ...c, scope: { ...c.scope, c: e.target.value.split('\n') } }))} />
+                ) : (
+                  <ul className="list-disc rounded-lg bg-slate-100 py-2 pl-6 pr-3 text-sm text-slate-700">
+                    {chart.scope.c.filter(t => t.trim()).map((t, n) => <li key={n}>{t}</li>)}
+                  </ul>
+                )}
+                {CREATIVE.map(([key, label]) => (
+                  <div key={key}>
+                    <div className="mx-auto h-5 w-0.5 bg-slate-500" />
+                    <Zone id={`c-${key}`} {...dutyProps(`c-${key}`)} label={label} className="border-amber-700">{cardsIn(`c-${key}`)}</Zone>
                   </div>
                 ))}
+                </div>
               </div>
-              <div className="mt-6"><Zone id="pool" duty="" label="未配置" className="border-slate-200">{cardsIn('pool')}</Zone></div>
+
+              <div className="mt-6"><Zone id="pool" duty="" label="未配置" onPick={moveTo('pool')} className="border-slate-200">{unplaced()}</Zone></div>
+
+              <div className="mt-4">
+                <div className="mb-2 flex items-center gap-3">
+                  <h3 className="text-sm font-semibold text-rose-700">ほしい人材（求人カード）</h3>
+                  {editable && <button className="btn-secondary text-xs" onClick={addJob}>＋求人カードを追加</button>}
+                </div>
+                <div className="grid grid-cols-4 items-start gap-3">
+                  {(chart.jobs ?? []).map(job => (
+                    <div key={job.id} className="rounded-lg border-2 border-dashed border-rose-300 bg-white p-2">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-semibold text-rose-700">{job.name}</p>
+                        {editable && (
+                          <button className="text-xs text-slate-400 hover:text-rose-600" aria-label={`${job.name}を削除`}
+                            onClick={() => { if (confirm(`${job.name}を削除しますか？`)) update(c => ({ ...c, jobs: c.jobs?.filter(j => j.id !== job.id), cards: c.cards.filter(x => x.name !== job.name) })) }}>×</button>
+                        )}
+                      </div>
+                      {editable ? (
+                        <textarea className="w-full resize-none rounded bg-transparent px-1 text-xs text-slate-600 hover:bg-slate-100 focus:bg-slate-100" rows={4} value={job.detail} aria-label={`${job.name}の内容`}
+                          onChange={e => update(c => ({ ...c, jobs: c.jobs?.map(j => (j.id === job.id ? { ...j, detail: e.target.value } : j)) }))} />
+                      ) : (
+                        <p className="whitespace-pre-line text-xs text-slate-600">{job.detail}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </DndContext>
@@ -276,7 +377,7 @@ export default function OrganizationPage() {
               {editable && (
                 <button className="btn-secondary mt-3 text-sm" onClick={() => update(c => ({ ...c, partners: [...(c.partners ?? []), { id: crypto.randomUUID(), name: '会社名' }] }))}>＋関係会社を追加</button>
               )}
-              <div className="mt-6"><Zone id="pool" duty="" label="未配置（社内組織のタブからも移せます）" className="border-slate-200">{cardsIn('pool')}</Zone></div>
+              <div className="mt-6"><Zone id="pool" duty="" label="未配置（社内組織のタブからも移せます）" onPick={moveTo('pool')} className="border-slate-200">{unplaced()}</Zone></div>
             </div>
           </div>
         </DndContext>
