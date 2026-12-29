@@ -127,10 +127,10 @@ export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promi
       const token = await accessTokenFor(conn.refresh_token)
       const params = new URLSearchParams({
         timeMin: new Date(now - 7 * 86_400_000).toISOString(),
-        timeMax: new Date(now + 60 * 86_400_000).toISOString(),
+        timeMax: new Date(now + 250 * 86_400_000).toISOString(), // ターム表示（4か月）の次の期まで
         singleEvents: 'true',
         showDeleted: 'true',
-        maxResults: '250',
+        maxResults: '2500',
       })
       const res = await gfetch(
         `${CAL_API}/calendars/${encodeURIComponent(conn.calendar_id!)}/events?${params}`,

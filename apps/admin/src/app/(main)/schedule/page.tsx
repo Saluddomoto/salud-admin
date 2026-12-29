@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { isJapaneseHoliday } from '@/lib/holidays'
 import { Modal } from '@/components/Modal'
-import { deleteEvent, fetchDashboardSettings, fetchEvents, fetchMyProfile, fetchProfiles, insertEvent, updateEvent, type DbEvent, type DbProfile } from '@/lib/db'
+import { deleteEvent, fetchDashboardSettings, fetchEvents, fetchMyProfile, fetchProfiles, fetchSubsidyProgramDeadlines, insertEvent, updateEvent, type DbEvent, type DbProfile, type DbSubsidyProgramDeadline } from '@/lib/db'
 
 const WEEK_DAYS = ['月', '火', '水', '木', '金', '土', '日']
 
@@ -92,6 +93,35 @@ function repeatDates(start: string, until: string, repeat: string): string[] {
   return dates
 }
 
+// 土日と祝日（赤で表示する日）
+const isRedDate = (date: string) =>
+  [0, 6].includes(new Date(`${date}T00:00:00`).getDay()) || isJapaneseHoliday(date)
+
+// ターム：1年を4か月ごとに区切る（第1=1〜4月、第2=5〜8月、第3=9〜12月）
+const termStart = (d: Date) => new Date(d.getFullYear(), Math.floor(d.getMonth() / 4) * 4, 1)
+const termName = (start: Date) =>
+  `${start.getFullYear()}年 第${start.getMonth() / 4 + 1}ターム（${start.getMonth() + 1}〜${start.getMonth() + 4}月）`
+
+const deadlineName = (d: DbSubsidyProgramDeadline) => [d.program_name, d.round_label].filter(Boolean).join(' ')
+
+/** 補助金の締切（赤い帯で表示し、押しても予定の追加画面は開かない） */
+function Deadlines({ list }: { list: DbSubsidyProgramDeadline[] }) {
+  return (
+    <>
+      {list.map(d => (
+        <div
+          key={d.id}
+          onClick={ev => ev.stopPropagation()}
+          className="mb-1 rounded bg-red-600 px-1.5 py-0.5 text-left text-[10px] font-semibold leading-snug text-white"
+          title={[deadlineName(d), d.notes].filter(Boolean).join('\n')}
+        >
+          締切 {deadlineName(d)}
+        </div>
+      ))}
+    </>
+  )
+}
+
 type FormState = { id?: string; date: string; userId: string; event?: DbEvent }
 
 /** 参加メンバーを色の丸だけで表す（名前はマウスを合わせると出る） */
@@ -129,7 +159,7 @@ export default function SchedulePage() {
   const [loading,  setLoading]  = useState(true)
   const [category, setCategory] = useState('')
   const [assignee, setAssignee] = useState('')
-  const [view, setView] = useState<'members' | 'week' | 'month'>('members')
+  const [view, setView] = useState<'members' | 'week' | 'month' | 'term'>('members')
   const [hidden, setHidden] = useState<string[]>([])
   const [form, setForm] = useState<FormState | null>(null)
   const [detail, setDetail] = useState<DbEvent | null>(null)
@@ -138,6 +168,12 @@ export default function SchedulePage() {
   const [syncing, setSyncing] = useState(false)
   const [repeat, setRepeat] = useState('none')
   const [myId, setMyId] = useState('')
+  const [deadlines, setDeadlines] = useState<DbSubsidyProgramDeadline[]>([])
+
+  useEffect(() => {
+    fetchSubsidyProgramDeadlines().then(setDeadlines).catch(() => {})
+  }, [])
+  const [termCursor, setTermCursor] = useState(() => termStart(new Date()))
   const [meetUrl, setMeetUrl] = useState('')
 
   // 週例MTGの会議室（ダッシュボードの Meet 欄と共通）。会議室のURLのときだけボタンを出す
@@ -155,6 +191,11 @@ export default function SchedulePage() {
   const [saving,    setSaving]    = useState(false)
 
   const today = toISODate(new Date())
+  // 今日を含めず、大晦日まであと何日か
+  const year = Number(today.slice(0, 4))
+  const termEnd = new Date(year, termStart(new Date()).getMonth() + 4, 0)
+  const termDaysLeft = Math.round((Date.UTC(year, termEnd.getMonth(), termEnd.getDate()) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+  const daysLeft = Math.round((Date.UTC(year, 11, 31) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
   const weekDates = useMemo(
     () => Array.from({ length: 7 }, (_, i) => {
       const d = new Date(weekStart)
@@ -186,8 +227,12 @@ export default function SchedulePage() {
   const monthFrom = monthDates[0]!
   const monthTo   = monthDates[monthDates.length - 1]!
 
-  const rangeFrom = view === 'month' ? monthFrom : weekFrom
-  const rangeTo   = view === 'month' ? monthTo   : weekTo
+  const termMonths = useMemo(() => Array.from({ length: 4 }, (_, i) => addMonths(termCursor, i)), [termCursor])
+  const termFrom = toISODate(termCursor)
+  const termTo   = toISODate(new Date(termCursor.getFullYear(), termCursor.getMonth() + 4, 0))
+
+  const rangeFrom = view === 'term' ? termFrom : view === 'month' ? monthFrom : weekFrom
+  const rangeTo   = view === 'term' ? termTo   : view === 'month' ? monthTo   : weekTo
 
   const load = useCallback(() => {
     setLoading(true)
@@ -220,6 +265,7 @@ export default function SchedulePage() {
 
   const moveMonth = (n: number) => setMonthCursor(prev => addMonths(prev, n))
   const goToday = () => {
+    setTermCursor(termStart(new Date()))
     setWeekStart(mondayOf(new Date()))
     setMonthCursor(startOfMonth(new Date()))
   }
@@ -248,6 +294,12 @@ export default function SchedulePage() {
 
   // 下の予定一覧には、ログインしている本人の予定だけを出す
   const myEvents = filtered.filter(e => e.assigned_user_id === myId || e.participant_ids?.includes(myId))
+
+  const deadlinesOn = (date: string) => deadlines.filter(d => d.deadline_date === date)
+  const nextDeadline = deadlines.find(d => d.deadline_date >= today)
+  const nextDeadlineDays = nextDeadline
+    ? Math.round((Date.parse(`${nextDeadline.deadline_date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+    : 0
 
   const toggleMember = (id: string) =>
     setHidden(h => h.includes(id) ? h.filter(x => x !== id) : [...h, id])
@@ -286,7 +338,9 @@ export default function SchedulePage() {
     }
   }
 
-  const rangeLabel = view === 'month'
+  const rangeLabel = view === 'term'
+    ? termName(termCursor)
+    : view === 'month'
     ? `${monthCursor.getFullYear()}年${monthCursor.getMonth() + 1}月`
     : `${weekFrom.replace(/-/g, '/')} 〜 ${weekTo.slice(5).replace('-', '/')}`
 
@@ -347,11 +401,17 @@ export default function SchedulePage() {
           >
             月表示
           </button>
+          <button
+            className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${view === 'term' ? 'bg-brand-600 text-white' : 'text-slate-500 hover:text-slate-700'}`}
+            onClick={() => setView('term')}
+          >
+            ターム表示
+          </button>
         </div>
         <div className="flex items-center gap-1">
-          <button className="btn-secondary px-2.5 text-sm" onClick={() => view === 'month' ? moveMonth(-1) : moveWeek(-1)}>◀</button>
-          <button className="btn-secondary text-sm" onClick={goToday}>{view === 'month' ? '今月' : '今週'}</button>
-          <button className="btn-secondary px-2.5 text-sm" onClick={() => view === 'month' ? moveMonth(1) : moveWeek(1)}>▶</button>
+          <button className="btn-secondary px-2.5 text-sm" onClick={() => view === 'term' ? setTermCursor(c => addMonths(c, -4)) : view === 'month' ? moveMonth(-1) : moveWeek(-1)}>◀</button>
+          <button className="btn-secondary text-sm" onClick={goToday}>{view === 'term' ? '今ターム' : view === 'month' ? '今月' : '今週'}</button>
+          <button className="btn-secondary px-2.5 text-sm" onClick={() => view === 'term' ? setTermCursor(c => addMonths(c, 4)) : view === 'month' ? moveMonth(1) : moveWeek(1)}>▶</button>
         </div>
         <select className="input w-32 text-sm" value={category} onChange={e => setCategory(e.target.value)}>
           <option value="">全カテゴリ</option>
@@ -364,6 +424,19 @@ export default function SchedulePage() {
         <button className="btn-secondary text-sm" onClick={syncNow} disabled={syncing}>{syncing ? '同期中...' : '↻ Google同期'}</button>
         <button className="btn-primary text-sm" onClick={() => openNew()}>+ 予定を追加</button>
       </PageHeader>
+
+      <p className="px-1 text-sm text-slate-600">
+        {year}年は
+        {daysLeft === 0 ? '今日で最後です' : <>あと<span className="mx-1 text-2xl font-bold text-brand-600">{daysLeft}</span>日</>}
+        <span className="ml-4">{termName(termStart(new Date()))}は{termDaysLeft === 0 ? '今日まで' : <>あと<span className="mx-1 text-lg font-bold text-brand-600">{termDaysLeft}</span>日</>}</span>
+      </p>
+
+      {nextDeadline && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          次の締切：{dayLabel(nextDeadline.deadline_date)} {deadlineName(nextDeadline)}
+          <span className="ml-2 font-bold">{nextDeadlineDays === 0 ? '今日まで' : `あと${nextDeadlineDays}日`}</span>
+        </p>
+      )}
 
       {/* 名前ボタンで表示・非表示を切り替える */}
       <div className="flex flex-wrap items-center gap-2 px-1">
@@ -390,13 +463,21 @@ export default function SchedulePage() {
                 <tr>
                   <th className="w-24 border-b border-slate-100" />
                   {weekDates.map(date => (
-                    <th key={date} className={`border-b border-l border-slate-100 py-2 text-xs font-semibold ${date === today ? 'bg-brand-50 text-brand-600' : 'text-slate-600'}`}>
+                    <th key={date} className={`border-b border-l border-slate-100 py-2 text-xs font-semibold ${isRedDate(date) ? 'text-red-600' : date === today ? 'text-brand-600' : 'text-slate-600'} ${date === today ? 'bg-brand-50' : ''}`}>
                       <button type="button" className="w-full hover:underline" onClick={() => openNew(date)} title="この日に予定を追加">{dayLabel(date)}</button>
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
+                {weekDates.some(date => deadlinesOn(date).length > 0) && (
+                  <tr>
+                    <th className="border-b border-slate-100 px-2 text-left text-xs font-bold text-red-600">締切</th>
+                    {weekDates.map(date => (
+                      <td key={date} className="border-b border-l border-slate-100 p-1 align-top"><Deadlines list={deadlinesOn(date)} /></td>
+                    ))}
+                  </tr>
+                )}
                 {shownMembers.map(m => (
                   <tr key={m.id}>
                     <th className="border-b border-l-[5px] border-b-slate-100 px-2 text-left text-xs font-bold text-slate-800" style={{ borderLeftColor: assigneeColor(m.full_name) }}>
@@ -432,12 +513,13 @@ export default function SchedulePage() {
           <div className="sm:hidden">
             <div className="mb-3 grid grid-cols-7 gap-1">
               {weekDates.map(date => (
-                <button key={date} type="button" onClick={() => setMobileDay(date)} className={`rounded-lg py-1.5 text-center text-[11px] ${date === activeDay ? 'bg-brand-600 text-white' : 'bg-white text-slate-600'}`}>
+                <button key={date} type="button" onClick={() => setMobileDay(date)} className={`rounded-lg py-1.5 text-center text-[11px] ${date === activeDay ? (isRedDate(date) ? 'bg-red-600 text-white' : 'bg-brand-600 text-white') : (isRedDate(date) ? 'bg-white text-red-600' : 'bg-white text-slate-600')}`}>
                   {'日月火水木金土'[new Date(`${date}T00:00:00`).getDay()]}
                   <span className="block text-sm font-bold">{Number(date.slice(8))}</span>
                 </button>
               ))}
             </div>
+            <Deadlines list={deadlinesOn(activeDay)} />
             <div className="space-y-2">
               {shownMembers.map(m => (
                 <div key={m.id} className="card border-l-[5px] p-3" style={{ borderLeftColor: assigneeColor(m.full_name) }}>
@@ -456,11 +538,11 @@ export default function SchedulePage() {
         </>
       )}
 
-      {view !== 'members' && (view === 'month' ? (
+      {(view === 'week' || view === 'month') && (view === 'month' ? (
       <div className="card overflow-x-auto">
         <div className="grid min-w-[700px] grid-cols-7 divide-x divide-slate-100 border-b border-slate-100">
           {WEEK_DAYS.map((d, i) => (
-            <div key={d} className={`px-3 py-2 text-center text-xs font-medium ${i >= 5 ? 'text-slate-400' : 'text-slate-500'}`}>{d}</div>
+            <div key={d} className={`px-3 py-2 text-center text-xs font-medium ${i >= 5 ? 'text-red-600' : 'text-slate-500'}`}>{d}</div>
           ))}
         </div>
         <div className="grid min-w-[700px] grid-cols-7 divide-x divide-y divide-slate-100 overflow-hidden">
@@ -468,15 +550,16 @@ export default function SchedulePage() {
             const dayEvents = filtered.filter(e => e.event_date === date)
             const isToday = date === today
             const inMonth = Number(date.slice(5, 7)) === monthCursor.getMonth() + 1
-            const isWeekend = i % 7 >= 5
+            const isWeekend = isRedDate(date)
             const shown = dayEvents.slice(0, 3)
             const extra = dayEvents.length - shown.length
 
             return (
               <div key={date} onClick={() => openNew(date)} title="この日に予定を追加" className={`min-h-[104px] cursor-pointer p-1.5 hover:bg-slate-100 ${isToday ? 'bg-brand-50/50' : !inMonth ? 'bg-slate-50/40' : isWeekend ? 'bg-slate-50/40' : ''}`}>
-                <p className={`mb-1 text-right text-xs font-semibold ${isToday ? 'text-brand-600' : !inMonth ? 'text-slate-300' : 'text-slate-600'}`}>
+                <p className={`mb-1 text-right text-xs font-semibold ${isWeekend ? (inMonth ? 'text-red-600' : 'text-red-300') : isToday ? 'text-brand-600' : !inMonth ? 'text-slate-300' : 'text-slate-600'}`}>
                   {parseInt(date.slice(8), 10)}
                 </p>
+                <Deadlines list={deadlinesOn(date)} />
                 <div className="space-y-1">
                   {shown.map(e => {
                     const meta = CATEGORY_META[e.category]
@@ -506,17 +589,18 @@ export default function SchedulePage() {
         {weekDates.map((date, i) => {
           const dayEvents = filtered.filter(e => e.event_date === date)
           const isToday = date === today
-          const isWeekend = i >= 5
+          const isWeekend = isRedDate(date)
 
           return (
             <div key={date} onClick={() => openNew(date)} title="この日に予定を追加" className={`min-h-[420px] cursor-pointer hover:bg-slate-100 ${isToday ? 'bg-brand-50/50' : isWeekend ? 'bg-slate-50/50' : ''}`}>
               <div className={`border-b border-slate-100 px-3 py-2.5 text-center ${isToday ? 'bg-brand-600 text-white' : ''}`}>
-                <p className={`text-xs ${isToday ? 'text-brand-100' : 'text-slate-400'}`}>{WEEK_DAYS[i]}</p>
-                <p className={`text-lg font-bold ${isToday ? 'text-white' : isWeekend ? 'text-slate-400' : 'text-slate-800'}`}>
+                <p className={`text-xs ${isToday ? 'text-brand-100' : isWeekend ? 'text-red-600' : 'text-slate-400'}`}>{WEEK_DAYS[i]}</p>
+                <p className={`text-lg font-bold ${isToday ? 'text-white' : isWeekend ? 'text-red-600' : 'text-slate-800'}`}>
                   {parseInt(date.slice(8), 10)}
                 </p>
               </div>
               <div className="flex flex-col gap-1.5 p-2">
+                <Deadlines list={deadlinesOn(date)} />
                 {dayEvents.map(e => {
                   const meta = CATEGORY_META[e.category]
                   const aColor = assigneeColor(e.profiles?.full_name)
@@ -549,8 +633,59 @@ export default function SchedulePage() {
       </div>
       ))}
 
+      {/* ターム表示：4か月を月ごとに並べる */}
+      {view === 'term' && (
+        <div className="flex gap-1 border-b border-slate-200">
+          {[0, 4, 8].map((startMonth, i) => {
+            const active = termCursor.getMonth() === startMonth
+            return (
+              <button
+                key={startMonth}
+                type="button"
+                onClick={() => setTermCursor(new Date(termCursor.getFullYear(), startMonth, 1))}
+                className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${active ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+              >
+                第{i + 1}ターム<span className="ml-1 text-xs">（{startMonth + 1}〜{startMonth + 4}月）</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {view === 'term' && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {termMonths.map(month => {
+            const key = toISODate(month).slice(0, 7)
+            const list = filtered.filter(e => e.event_date.startsWith(key))
+            return (
+              <div key={key} className="card p-3">
+                <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
+                  <h3 className="font-semibold text-slate-900">{month.getMonth() + 1}月<span className="ml-2 text-xs font-normal text-slate-400">{list.length}件</span></h3>
+                  <button type="button" className="text-xs text-brand-600" onClick={() => openNew(`${key}-01`)}>+ 追加</button>
+                </div>
+                <div className="max-h-[520px] space-y-2 overflow-y-auto">
+                  {deadlines.filter(d => d.deadline_date.startsWith(key)).map(d => (
+                    <div key={d.id}>
+                      <p className="text-[11px] font-semibold text-red-600">{dayLabel(d.deadline_date)}</p>
+                      <Deadlines list={[d]} />
+                    </div>
+                  ))}
+                  {list.length === 0 && <p className="py-4 text-center text-xs text-slate-400">予定なし</p>}
+                  {list.map(e => (
+                    <div key={e.id}>
+                      <p className={`text-[11px] font-semibold ${isRedDate(e.event_date) ? 'text-red-600' : 'text-slate-500'}`}>{dayLabel(e.event_date)}</p>
+                      <EventChip e={e} members={members} onClick={() => openDetail(e)} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
       {/* 今後の予定リスト */}
-      {view !== 'members' && (
+      {(view === 'week' || view === 'month') && (
       <div className="card p-5">
         <h3 className="mb-4 font-semibold text-slate-900">{view === 'month' ? '今月の自分の予定' : '今週の自分の予定'}</h3>
         {loading && <p className="py-8 text-center text-sm text-slate-400">読み込み中...</p>}

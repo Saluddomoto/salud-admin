@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import { fetchMyProfile, fetchMessages } from '@/lib/db'
@@ -250,6 +250,18 @@ const NAV_ITEMS: NavItem[] = [
   },
 ]
 
+const ORDER_KEY = 'sidebar_order'
+const LONG_PRESS_MS = 450
+
+/** 保存した順に並べ替える。保存後に増えたメニューは後ろに付く */
+function sortByOrder(items: NavItem[], order: string[]) {
+  const rank = (href: string) => {
+    const i = order.indexOf(href)
+    return i < 0 ? order.length : i
+  }
+  return [...items].sort((a, b) => rank(a.href) - rank(b.href))
+}
+
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const pathname = usePathname()
   const { user, role, signOut } = useAuth()
@@ -257,6 +269,83 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   const [inboxBadge, setInboxBadge] = useState(0)
   // デスクトップでサイドバーを折りたたみ、メイン画面を広く使えるようにする（好みをlocalStorageに保存）
   const [collapsed, setCollapsed] = useState(false)
+
+  // メニューは長押しして動かすと並べ替えられる（順番はこのブラウザに保存）
+  const [order, setOrder] = useState<string[]>([])
+  const [dragging, setDragging] = useState<string | null>(null)
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null)
+  const suppressClick = useRef(false)
+
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer)
+    press.current = null
+  }
+
+  const startPress = (href: string, e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    cancelPress()
+    suppressClick.current = false
+    press.current = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: window.setTimeout(() => {
+        suppressClick.current = true // 並べ替えのあとにページが移動しないようにする
+        setDragging(href)
+      }, LONG_PRESS_MS),
+    }
+  }
+
+  // 長押し前に指が動いたときは、スクロールとみなして並べ替えを始めない
+  const movePress = (e: React.PointerEvent) => {
+    const p = press.current
+    if (p && !dragging && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) cancelPress()
+  }
+
+  useEffect(() => {
+    if (!dragging) return
+    const move = (e: PointerEvent) => {
+      const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-nav]')?.getAttribute('data-nav')
+      if (!target || target === dragging) return
+      setOrder(prev => {
+        const all = sortByOrder(NAV_ITEMS, prev).map(i => i.href)
+        const to = all.indexOf(target)
+        all.splice(all.indexOf(dragging), 1)
+        all.splice(to, 0, dragging)
+        return all
+      })
+    }
+    const end = () => {
+      setDragging(null)
+      setOrder(prev => {
+        localStorage.setItem(ORDER_KEY, JSON.stringify(prev))
+        return prev
+      })
+    }
+    const stopScroll = (e: TouchEvent) => e.preventDefault()
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    window.addEventListener('touchmove', stopScroll, { passive: false })
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      window.removeEventListener('touchmove', stopScroll)
+    }
+  }, [dragging])
+
+  const resetOrder = () => {
+    localStorage.removeItem(ORDER_KEY)
+    setOrder([])
+  }
+
+  useEffect(() => {
+    try {
+      setOrder(JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]'))
+    } catch {
+      setOrder([])
+    }
+  }, [])
 
   useEffect(() => {
     fetchMyProfile().then(p => setIsExecutive(p?.is_executive === true)).catch(() => setIsExecutive(false))
@@ -322,7 +411,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
 
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
-          {NAV_ITEMS.filter(item =>
+          {sortByOrder(NAV_ITEMS, order).filter(item =>
             (!item.adminOnly || role === 'admin') &&
             (!item.executiveOnly || isExecutive) &&
             (!item.subsidyViewerOnly || role === 'admin' || SUBSIDY_REVENUE_VIEWER_IDS.includes(user?.id ?? ''))
@@ -330,7 +419,9 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
             const badge = item.href === '/inbox' ? inboxBadge : item.badge
             const className = `
               relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors
+              select-none [-webkit-touch-callout:none]
               ${collapsed ? 'md:justify-center md:px-0' : ''}
+              ${dragging === item.href ? 'cursor-grabbing ring-2 ring-brand-600 shadow-md' : ''}
               ${!item.external && isActive(item.href)
                 ? 'bg-brand-50 text-brand-700'
                 : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}
@@ -359,17 +450,35 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
                 )}
               </>
             )
+            const dragProps = {
+              'data-nav': item.href,
+              draggable: false,
+              onPointerDown: (e: React.PointerEvent) => startPress(item.href, e),
+              onPointerMove: movePress,
+              onPointerUp: cancelPress,
+              onPointerLeave: () => { if (!dragging) cancelPress() },
+              onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+              onClick: (e: React.MouseEvent) => {
+                if (suppressClick.current) { e.preventDefault(); suppressClick.current = false; return }
+                onClose()
+              },
+            }
             return item.external ? (
               <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer"
-                onClick={onClose} className={className} title={collapsed ? item.label : undefined}>
+                {...dragProps} className={className} title={collapsed ? item.label : undefined}>
                 {inner}
               </a>
             ) : (
-              <Link key={item.href} href={item.href} onClick={onClose} className={className} title={collapsed ? item.label : undefined}>
+              <Link key={item.href} href={item.href} {...dragProps} className={className} title={collapsed ? item.label : undefined}>
                 {inner}
               </Link>
             )
           })}
+          {order.length > 0 && !collapsed && (
+            <button type="button" onClick={resetOrder} className="w-full px-3 py-2 text-left text-xs text-slate-400 hover:text-slate-600">
+              メニューの順番を元に戻す
+            </button>
+          )}
         </nav>
 
         {/* User */}
