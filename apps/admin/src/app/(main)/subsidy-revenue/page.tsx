@@ -5,7 +5,8 @@ import { PageHeader } from '@/components/layout/PageHeader'
 
 type Item = { id: string; date: string; payer: string; category: string; amount: number; status: 'confirmed' | 'forecast' }
 type Tally = { applied: number; accepted: number; rejected: number; waiting: number }
-type Data = { applications: { total: Tally; categories: (Tally & { name: string })[] }; categories: { name: string; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
+type Period = { from: number; to: number; count: number; countWithForecast: number; applications: Tally }
+type Data = { periods: Period[]; applications: { total: Tally; categories: (Tally & { name: string })[] }; categories: { name: string; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
 
 const yen = (n: number) => `¥${Math.round(n).toLocaleString()}`
 const sum = (items: Item[]) => items.reduce((s, r) => s + r.amount, 0)
@@ -16,7 +17,7 @@ export default function SubsidyRevenuePage() {
   const [year, setYear] = useState(new Date().getFullYear())
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
-  const [view, setView] = useState<'list' | 'category'>('list')
+  const [view, setView] = useState<'list' | 'category' | 'period'>('list')
   const [filter, setFilter] = useState('')
 
   useEffect(() => {
@@ -43,6 +44,11 @@ export default function SubsidyRevenuePage() {
   const selected = names.includes(filter) ? filter : ''
   const listed = selected ? rows.filter(r => r.category === selected) : rows
   const countOf = (key: 'count' | 'countWithForecast' | 'targetCount') => (data?.categories ?? []).reduce((s, c) => s + c[key], 0)
+
+  // 4か月ごとの目標は年間目標を3等分。累計は1月からその期間の終わりまで。
+  const inRange = (r: Item, from: number, to: number) => Number(r.date.slice(5, 7)) >= from && Number(r.date.slice(5, 7)) <= to
+  const percent = (value: number, goal: number) => (goal ? `${Math.round(value / goal * 100)}%` : '—')
+  const now = new Date()
 
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6">
@@ -88,7 +94,7 @@ export default function SubsidyRevenuePage() {
           </div>
 
           <div className="flex gap-1 border-b border-slate-200">
-            {[{ key: 'list' as const, label: '案件一覧' }, { key: 'category' as const, label: 'カテゴリ別実績' }].map(t => (
+            {[{ key: 'list' as const, label: '案件一覧' }, { key: 'category' as const, label: 'カテゴリ別実績' }, { key: 'period' as const, label: '4か月ごとの進捗' }].map(t => (
               <button
                 key={t.key}
                 onClick={() => setView(t.key)}
@@ -162,6 +168,72 @@ export default function SubsidyRevenuePage() {
               ))}
             </div>
           </div>
+            </>
+          )}
+
+          {view === 'period' && (
+            <>
+              <p className="text-xs text-slate-500">
+                1年を4か月ずつに分けています。期間の目標は年間目標（{yen(target)}・{countOf('targetCount')}件）の3分の1です。
+              </p>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                {data.periods.map(period => {
+                  const goal = target / 3
+                  const done = sum(confirmed.filter(r => inRange(r, period.from, period.to)))
+                  const all = sum(rows.filter(r => inRange(r, period.from, period.to)))
+                  const total = sum(confirmed.filter(r => inRange(r, 1, period.to)))
+                  const current = year === now.getFullYear() && now.getMonth() + 1 >= period.from && now.getMonth() + 1 <= period.to
+                  return (
+                    <div key={period.from} className={`card p-4 ${current ? 'ring-2 ring-brand-600' : ''}`}>
+                      <h3 className="font-semibold text-slate-900">{period.from}〜{period.to}月{current && <span className="ml-2 text-xs text-brand-700">今の期間</span>}</h3>
+                      <p className="mt-2 text-2xl font-bold text-emerald-600">{yen(done)}</p>
+                      <p className="text-xs text-slate-500">確定・目標{yen(goal)}の{percent(done, goal)}</p>
+                      <div className="mt-2 h-2 rounded-full bg-slate-100">
+                        <div className="h-2 rounded-full bg-brand-600" style={{ width: `${goal ? Math.min(done / goal, 1) * 100 : 0}%` }} />
+                      </div>
+                      <dl className="mt-3 flex flex-col gap-1 text-sm text-slate-600">
+                        {[
+                          ['確定＋見込み', `${yen(all)}（${percent(all, goal)}）`],
+                          ['件数（確定／見込み含む）', `${period.count}件／${period.countWithForecast}件`],
+                          ['申請件数（締切日）', `${period.applications.applied}件`],
+                          ['採択／不採択／結果待ち', `${period.applications.accepted}／${period.applications.rejected}／${period.applications.waiting}`],
+                          [`${period.to}月までの累計（確定）`, `${yen(total)}（年間の${percent(total, target)}）`],
+                        ].map(([label, value]) => (
+                          <div key={label} className="flex justify-between gap-2"><dt className="text-xs text-slate-400">{label}</dt><dd>{value}</dd></div>
+                        ))}
+                      </dl>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="card overflow-x-auto p-4">
+                <h3 className="mb-1 font-semibold text-slate-900">カテゴリ別の金額（4か月ごと）</h3>
+                <p className="mb-3 text-xs text-slate-500">上の段は確定、下の段は確定＋見込みです。</p>
+                <table className="w-full whitespace-nowrap text-sm">
+                  <thead><tr className="border-b border-slate-100 text-xs text-slate-400">
+                    <th className="py-2 text-left">カテゴリ</th>
+                    {data.periods.map(period => <th key={period.from} className="py-2 text-right">{period.from}〜{period.to}月</th>)}
+                    <th className="py-2 text-right">年間</th>
+                  </tr></thead>
+                  <tbody>
+                    {names.map(name => (
+                      <tr key={name} className="border-b border-slate-50">
+                        <td className="py-2">{name}</td>
+                        {[...data.periods, { from: 1, to: 12 }].map(period => {
+                          const own = rows.filter(r => r.category === name && inRange(r, period.from, period.to))
+                          return (
+                            <td key={`${period.from}-${period.to}`} className="py-2 text-right">
+                              {yen(sum(own.filter(r => r.status === 'confirmed')))}
+                              <span className="block text-xs text-slate-400">{yen(sum(own))}</span>
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </>
           )}
 

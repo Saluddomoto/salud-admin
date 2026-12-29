@@ -70,6 +70,7 @@ export async function GET(req: Request) {
       && String(p.deadline ?? p.created_at).startsWith(`${year}-`)
   }).map(p => ({
     status: p.status as string,
+    month: Number(String(p.deadline ?? p.created_at).slice(5, 7)),
     category: categoryForDate(matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '')?.name ?? 'その他', p.deadline ?? p.created_at),
   }))
   const tally = (items: typeof applied) => ({
@@ -85,7 +86,20 @@ export async function GET(req: Request) {
       .sort((a, b) => b.applied - a.applied),
   }
 
+  // 4か月ごとの進捗確認用。件数の数え方は年間の表と同じ（期間内に売上のある顧客数）。
+  const periods = [1, 5, 9].map(from => {
+    const inPeriod = (month: number) => month >= from && month < from + 4
+    const own = rows.filter(r => inPeriod(Number(r.entry_date.slice(5, 7))))
+    return {
+      from, to: from + 3,
+      count: countCustomers(own.filter(r => r.status === 'confirmed')),
+      countWithForecast: countCustomers(own),
+      applications: tally(applied.filter(a => inPeriod(a.month))),
+    }
+  })
+
   return NextResponse.json({
+    periods,
     applications,
     categories,
     rows: rows
