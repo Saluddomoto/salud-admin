@@ -1,5 +1,6 @@
 // Supabase データアクセス層（クライアントサイド）
 // RLS がロールに応じてアクセス制御するため、ここでは権限チェック不要
+import { isPrivateEventTitle } from '@/lib/privateEvents'
 import { createClient } from '@/lib/supabase'
 
 export type DbContact = {
@@ -860,7 +861,7 @@ export async function fetchEvents(from: string, to: string): Promise<DbEvent[]> 
     .order('event_date')
     .order('start_time')
   if (error) throw error
-  return data as DbEvent[]
+  return (data as DbEvent[]).filter(e => !(e.google_event_id && isPrivateEventTitle(e.title)))
 }
 
 export async function insertEvent(input: {
@@ -882,6 +883,14 @@ export async function insertEvent(input: {
   if (error) throw error
 }
 
+// 編集と削除は、Googleカレンダーへの反映と権限の確認のためサーバーを通す
+async function requestEventChange(url: string, init: RequestInit) {
+  const res = await fetch(url, init)
+  if (res.ok) return
+  const body = await res.json().catch(() => null) as { error?: string } | null
+  throw new Error(body?.error ?? `エラーが発生しました（${res.status}）`)
+}
+
 export async function updateEvent(id: string, input: {
   title: string
   event_date: string
@@ -891,16 +900,15 @@ export async function updateEvent(id: string, input: {
   notes: string | null
   assigned_user_id?: string
 }) {
-  // 権限がない場合はエラーにならず0件になるため、更新できた行を確かめる
-  const { data, error } = await db().from('events').update(input).eq('id', id).select('id')
-  if (error) throw error
-  if (!data?.length) throw new Error('この予定を編集する権限がありません')
+  await requestEventChange('/api/schedule/event', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, ...input }),
+  })
 }
 
 export async function deleteEvent(id: string) {
-  const { data, error } = await db().from('events').delete().eq('id', id).select('id')
-  if (error) throw error
-  if (!data?.length) throw new Error('この予定を削除する権限がありません')
+  await requestEventChange(`/api/schedule/event?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
 // ── 受信トレイ ───────────────────────────────────────

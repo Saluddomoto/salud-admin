@@ -2,6 +2,7 @@
 // 各メンバーが選んだ1つのカレンダーだけを読み取り、events テーブルへ同期する。
 // プライバシー方針: 選択されたカレンダー以外は読まない。
 import { createAdminClient } from '@/lib/supabase-admin'
+import { isPrivateEventTitle } from '@/lib/privateEvents'
 
 // Google への通信は、結果を保存しない（使い回さない）。Next.js 14 は、通信結果を自動で保存するため、
 // cron経由では、トークン発行の結果が使い回され、期限切れのトークンで 401 になっていた。
@@ -23,7 +24,7 @@ export function googleAuthUrl(state: string): string {
     client_id:     process.env.GOOGLE_CLIENT_ID!,
     redirect_uri:  googleRedirectUri(),
     response_type: 'code',
-    scope:         'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file',
+    scope:         'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file',
     access_type:   'offline',
     prompt:        'consent',
     state,
@@ -143,6 +144,8 @@ export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promi
       for (const ev of items) {
         const gid = `${conn.user_id}:${ev.id}`
         if (ev.status === 'cancelled') { cancelled.push(gid); continue }
+        // 私用の予定は取り込まない（取り込み済みなら消す。Google側は変えない）
+        if (isPrivateEventTitle(ev.summary ?? '')) { cancelled.push(gid); continue }
         let event_date: string, start_time: string, end_time: string
         if (ev.start?.dateTime) {
           const s = toJst(Date.parse(ev.start.dateTime))
@@ -186,6 +189,84 @@ export async function syncGoogleCalendars(opts: { force?: boolean } = {}): Promi
     }
   }
   return { synced, skipped, errors }
+}
+
+// ---- 予定の変更・削除を Google カレンダーへ反映する ----
+
+/** 画面にそのまま出してよいエラー */
+export class CalendarWriteError extends Error {}
+
+type GoogleEventDetail = GoogleEvent & { attendees?: { self?: boolean; resource?: boolean }[] }
+
+/** google_event_id（`接続者ID:GoogleのイベントID`）から、書き込み先とイベント本体を取り出す */
+async function openGoogleEvent(googleEventId: string) {
+  const i = googleEventId.indexOf(':')
+  const userId = googleEventId.slice(0, i)
+  const eventId = googleEventId.slice(i + 1)
+  const { data: conn } = await createAdminClient()
+    .from('google_calendar_connections')
+    .select('refresh_token, calendar_id').eq('user_id', userId).maybeSingle()
+  if (!conn?.calendar_id) throw new CalendarWriteError('この予定のGoogleカレンダーは連携されていません')
+
+  const token = await accessTokenFor(conn.refresh_token)
+  const url = `${CAL_API}/calendars/${encodeURIComponent(conn.calendar_id)}/events/${encodeURIComponent(eventId)}`
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  const res = await gfetch(url, { headers })
+  if (res.status === 404 || res.status === 410) return { url, headers, event: null }
+  if (!res.ok) await throwCalendarError(res)
+  const event = (await res.json()) as GoogleEventDetail
+  if (event.status === 'cancelled') return { url, headers, event: null }
+
+  // 招待客のいる予定は、相手への連絡が必要になるためここでは触らない
+  if (event.attendees?.some(a => !a.self && !a.resource)) {
+    throw new CalendarWriteError('招待客がいる予定は、Googleカレンダーや予約ツールで変更してください')
+  }
+  return { url, headers, event }
+}
+
+async function throwCalendarError(res: Response): Promise<never> {
+  const body = await res.text()
+  console.error('google calendar write failed', res.status, body.slice(0, 300))
+  if (res.status === 403) {
+    throw new CalendarWriteError('Googleカレンダーを変更する許可がありません。カレンダーの持ち主が「設定 → 連携サービス」でGoogleを接続し直してください')
+  }
+  throw new CalendarWriteError(`Googleカレンダーへの反映に失敗しました（${res.status}）`)
+}
+
+export async function updateGoogleEvent(
+  googleEventId: string,
+  input: { title: string; event_date: string; start_time: string; end_time: string },
+): Promise<void> {
+  const { url, headers, event } = await openGoogleEvent(googleEventId)
+  if (!event) throw new CalendarWriteError('この予定はGoogleカレンダーで削除されています')
+
+  // 複数日にまたがる予定は、この画面では開始日しか分からないため変更しない
+  const multiDay = event.start?.date
+    ? Date.parse(event.end?.date ?? event.start.date) - Date.parse(event.start.date) > 86_400_000
+    : toJst(Date.parse(event.start!.dateTime!)).date !== toJst(Date.parse(event.end!.dateTime!)).date
+  if (multiDay) throw new CalendarWriteError('複数日にまたがる予定は、Googleカレンダーで変更してください')
+
+  const allDay = input.start_time.startsWith('00:00') && input.end_time.startsWith('23:59')
+  const nextDay = new Date(Date.parse(`${input.event_date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const at = (time: string) => ({ dateTime: `${input.event_date}T${time.slice(0, 5)}:00+09:00`, timeZone: 'Asia/Tokyo', date: null })
+
+  const res = await gfetch(`${url}?sendUpdates=none`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({
+      summary: input.title,
+      start: allDay ? { date: input.event_date, dateTime: null, timeZone: null } : at(input.start_time),
+      end:   allDay ? { date: nextDay, dateTime: null, timeZone: null } : at(input.end_time),
+    }),
+  })
+  if (!res.ok) await throwCalendarError(res)
+}
+
+export async function deleteGoogleEvent(googleEventId: string): Promise<void> {
+  const { url, headers, event } = await openGoogleEvent(googleEventId)
+  if (!event) return // すでに削除されている
+  const res = await gfetch(`${url}?sendUpdates=none`, { method: 'DELETE', headers })
+  if (!res.ok && res.status !== 410) await throwCalendarError(res)
 }
 
 type DriveFile = { id: string; name: string; createdTime?: string }

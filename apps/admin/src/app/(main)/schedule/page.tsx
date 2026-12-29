@@ -221,7 +221,8 @@ export default function SchedulePage() {
   }
 
   const handleDelete = async (e: DbEvent) => {
-    if (!confirm(`「${e.title}」を削除しますか？`)) return
+    const where = e.google_event_id ? '\nGoogleカレンダーからも削除されます（繰り返しの予定は、この日の分だけ）。' : ''
+    if (!confirm(`「${e.title}」を削除しますか？${where}`)) return
     try {
       await deleteEvent(e.id)
       setDetail(null)
@@ -245,8 +246,8 @@ export default function SchedulePage() {
         event_date: String(f.get('event_date')),
         start_time: String(f.get('start_time')),
         end_time:   String(f.get('end_time') || f.get('start_time')),
-        category:   String(f.get('category')),
-        notes:      String(f.get('notes')) || null,
+        category:   String(f.get('category') ?? 'meeting'),
+        notes:      String(f.get('notes') ?? '') || null,
         assigned_user_id: String(f.get('assigned_user_id') || '') || undefined,
       }
       if (form?.id) await updateEvent(form.id, input)
@@ -534,13 +535,13 @@ export default function SchedulePage() {
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">カテゴリ</label>
-              <select name="category" className="input" defaultValue={form?.event?.category ?? 'meeting'}>
+              <select name="category" disabled={!!form?.event?.google_event_id} className="input" defaultValue={form?.event?.category ?? 'meeting'}>
                 {Object.entries(CATEGORY_META).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
               </select>
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1.5 block text-sm font-medium text-slate-700">担当者</label>
-              <select name="assigned_user_id" className="input" defaultValue={form?.userId ?? ''}>
+              <select name="assigned_user_id" disabled={!!form?.event?.google_event_id} className="input" defaultValue={form?.userId ?? ''}>
                 <option value="">自分</option>
                 {members.map(m => <option key={m.id} value={m.id}>{m.full_name}</option>)}
               </select>
@@ -557,8 +558,11 @@ export default function SchedulePage() {
           </div>
           <div>
             <label className="mb-1.5 block text-sm font-medium text-slate-700">メモ</label>
-            <textarea name="notes" rows={2} defaultValue={form?.event?.notes ?? ''} className="input" />
+            <textarea name="notes" disabled={!!form?.event?.google_event_id} rows={2} defaultValue={form?.event?.notes ?? ''} className="input" />
           </div>
+          {form?.event?.google_event_id && (
+            <p className="text-xs text-slate-400">Googleカレンダーの予定は、件名と日時だけ変更できます。</p>
+          )}
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <button type="button" className="btn-secondary text-sm" onClick={() => setForm(null)}>キャンセル</button>
             <button type="submit" disabled={saving} className="btn-primary text-sm">
@@ -574,14 +578,13 @@ export default function SchedulePage() {
             <p>{dayLabel(detail.event_date)} {timeLabel(detail)}</p>
             <p>担当：{detail.profiles?.full_name ?? '—'}　／　{CATEGORY_META[detail.category].label}</p>
             {detail.notes && <p className="whitespace-pre-wrap text-slate-500">{detail.notes}</p>}
-            {detail.google_event_id ? (
-              <p className="border-t border-slate-100 pt-3 text-xs text-slate-400">Googleカレンダーの予定です。変更や削除はGoogleカレンダーで行ってください。</p>
-            ) : (
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                <button type="button" className="btn-secondary text-sm" onClick={() => handleDelete(detail)}>削除</button>
-                <button type="button" className="btn-primary text-sm" onClick={() => openEdit(detail)}>編集</button>
-              </div>
+            {detail.google_event_id && (
+              <p className="border-t border-slate-100 pt-3 text-xs text-slate-400">Googleカレンダーの予定です。編集・削除はGoogleカレンダーにも反映されます。</p>
             )}
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <button type="button" className="btn-secondary text-sm" onClick={() => handleDelete(detail)}>削除</button>
+              <button type="button" className="btn-primary text-sm" onClick={() => openEdit(detail)}>編集</button>
+            </div>
           </div>
         )}
       </Modal>
