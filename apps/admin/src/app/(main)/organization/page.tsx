@@ -28,7 +28,7 @@ const CREATIVE: [string, string][] = [LEAD, ['director', '制作ディレクタ�
 
 // 代表の直下に置く全社の役割
 const COMPANY: [string, string][] = [
-  ['sales', '営業担当'], ['finance', '財務担当'], ['billing', '経理・請求担当'], ['marketing', 'マーケティング担当'], ['seminar', 'セミナー担当'], ['compliance', 'コンプライアンス担当'], ['info', '情報管理担当'], ['ga', '総務・労務担当'], ['hr', '採用・教育担当'], ['newbiz', '新規事業'],
+  ['finance', '財務担当'], ['billing', '経理・請求担当'], ['marketing', 'マーケティング担当'], ['compliance', 'コンプライアンス担当'], ['info', '情報管理担当'], ['ga', '総務・労務担当'], ['hr', '採用・教育担当'], ['newbiz', '新規事業'],
 ]
 
 const DEFAULT_SCOPE: Chart['scope'] = {
@@ -265,7 +265,7 @@ export default function OrganizationPage() {
               <Zone id="top" {...dutyProps('top')} label="代表" className="mx-auto w-64 border-slate-600">{cardsIn('top')}</Zone>
               <div className="mx-auto h-5 w-0.5 bg-slate-500" />
               <p className="mb-1 text-center text-xs text-slate-400">全社の役割（代表直轄）</p>
-              <div className="grid grid-cols-5 items-start gap-2">
+              <div className="grid grid-cols-4 items-start gap-2">
                 {COMPANY.map(([id, label]) => (
                   <Zone key={id} id={id} {...dutyProps(id)} label={label} className="border-slate-400">{cardsIn(id)}</Zone>
                 ))}
