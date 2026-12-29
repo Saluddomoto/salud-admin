@@ -14,11 +14,11 @@ type Chart = { scope: { s: string[]; c: string[] }; cards: Card[]; roles?: Recor
 
 // 補助金事業部は部門ごとの列で表示する（[枠のID, 見出し]）
 const DEPARTMENTS = [
-  { key: 'sales', name: '営業部門', head: '責任者：堂本', bg: 'bg-sky-100', color: 'bg-sky-700', border: 'border-l-sky-700', text: 'text-sky-700',
+  { key: 'sales', name: '営業部門', head: '責任者：堂本', bg: 'bg-sky-100', color: 'bg-sky-700', border: '!border-l-sky-700', text: 'text-sky-700',
     positions: [['s-planning', '営業企画'], ['s-marketing', 'マーケティング'], ['s-sales', '営業'], ['s-agency', '代理店管理'], ['s-case', '代理店の案件対応'], ['s-first', '初回面談']] },
-  { key: 'docs', name: '資料作成部門', head: '責任者：栗原淳', bg: 'bg-emerald-100', color: 'bg-emerald-700', border: 'border-l-emerald-700', text: 'text-emerald-700',
+  { key: 'docs', name: '資料作成部門', head: '責任者：栗原淳', bg: 'bg-emerald-100', color: 'bg-emerald-700', border: '!border-l-emerald-700', text: 'text-emerald-700',
     positions: [['s-docs', '責任者'], ['s-member', '申請書類の作成'], ['s-support', 'サポート'], ['s-adopt', '採択管理'], ['s-after', '採択後サポート']] },
-  { key: 'loan', name: '融資サポート', head: null, bg: 'bg-amber-100', color: 'bg-amber-700', border: 'border-l-amber-700', text: 'text-amber-700',
+  { key: 'loan', name: '融資サポート', head: null, bg: 'bg-amber-100', color: 'bg-amber-700', border: '!border-l-amber-700', text: 'text-amber-700',
     positions: [['s-loan', '融資の担当']] },
 ]
 const LEAD: [string, string] = ['lead', '責任者']
@@ -148,27 +148,31 @@ function Zone({ id, label, className = '', card = false, labelClass = 'text-slat
 }
 
 // 代表と全社の役割の枠。高さを抑えるため「役割名・名前・＋」を1行、業務内容を1行にする。dark は代表の横長の帯
-function MiniZone({ id, label, className = '', labelClass = 'text-slate-700', dark = false, duty, onDuty, names, onAdd, onPick, children }: {
-  id: string; label: string; className?: string; labelClass?: string; dark?: boolean; duty: string; onDuty?: (v: string) => void
+function MiniZone({ id, label, className = '', labelClass = 'text-slate-700', dark = false, bar = false, roomy = false, duty, onDuty, names, onAdd, onPick, children }: {
+  id: string; label: string; className?: string; labelClass?: string; dark?: boolean; bar?: boolean; roomy?: boolean; duty: string; onDuty?: (v: string) => void
   names?: string[]; onAdd?: (name: string) => void; onPick?: () => void; children: ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id })
   const dutyColor = dark ? 'text-slate-300 focus:bg-slate-700' : 'text-slate-500 focus:bg-slate-100'
+  const row = dark || bar // 役割名・業務内容・名前を横一列にする
   return (
     <div ref={setNodeRef} onClick={onPick}
-      className={`flex rounded-md border px-2 py-0.5 ${dark ? 'items-center gap-3 bg-slate-800' : 'flex-col bg-white'} ${isOver || onPick ? 'cursor-pointer border-sky-500 ring-2 ring-sky-300' : 'border-transparent'} ${className}`}>
-      <div className={`flex min-h-[1.75rem] items-center gap-1.5 ${dark ? '' : 'flex-wrap'}`}>
+      className={`flex rounded-md border ${roomy || bar ? 'px-2.5 py-1.5' : 'px-2 py-0.5'} ${row ? 'items-center gap-3' : 'flex-col'} ${dark ? 'bg-slate-800' : 'bg-white'} ${isOver || onPick ? 'cursor-pointer border-sky-500 ring-2 ring-sky-300' : 'border-transparent'} ${className}`}>
+      <div className={`flex min-h-[1.75rem] items-center gap-1.5 ${row ? '' : 'flex-wrap'}`}>
         <p className={`mr-auto whitespace-nowrap text-sm font-semibold ${labelClass}`}>{label}</p>
-        {!dark && children}
-        {!dark && onAdd && <AddSelect label={label} names={names} onAdd={onAdd} />}
+        {!row && children}
+        {!row && onAdd && <AddSelect label={label} names={names} onAdd={onAdd} />}
       </div>
-      {onDuty ? (
-        <input className={`min-w-0 flex-1 truncate rounded bg-transparent text-xs ${dutyColor}`} value={duty} title={duty} placeholder="業務内容を入力" aria-label={`${label}の業務内容`}
+      {onDuty ? (roomy ? (
+        <textarea className={`w-full resize-none rounded bg-transparent text-xs leading-relaxed [field-sizing:content] ${dutyColor}`} rows={1} value={duty} placeholder="業務内容を入力" aria-label={`${label}の業務内容`}
           onClick={e => e.stopPropagation()} onChange={e => onDuty(e.target.value)} />
       ) : (
-        <p className={`min-w-0 flex-1 truncate text-xs ${dutyColor}`} title={duty}>{duty}</p>
+        <input className={`min-w-0 flex-1 truncate rounded bg-transparent text-xs ${dutyColor}`} value={duty} title={duty} placeholder="業務内容を入力" aria-label={`${label}の業務内容`}
+          onClick={e => e.stopPropagation()} onChange={e => onDuty(e.target.value)} />
+      )) : (
+        <p className={`min-w-0 flex-1 text-xs ${roomy ? 'leading-relaxed' : 'truncate'} ${dutyColor}`} title={duty}>{duty}</p>
       )}
-      {dark && <div className="flex flex-wrap items-center gap-1.5">{children}{onAdd && <AddSelect label={label} names={names} onAdd={onAdd} />}</div>}
+      {row && <div className="flex flex-wrap items-center gap-1.5">{children}{onAdd && <AddSelect label={label} names={names} onAdd={onAdd} />}</div>}
     </div>
   )
 }
@@ -197,6 +201,7 @@ export default function OrganizationPage() {
   const [tab, setTab] = useState<'inside' | 'partners'>('inside')
   const [message, setMessage] = useState('')
   const [showCreative, setShowCreative] = useState(true) // クリエイティブ事業部の開閉
+  const [openJob, setOpenJob] = useState<string | null>(null) // 内容を開いている求人カード
   const [picked, setPicked] = useState<string | null>(null) // クリックで選んでいる札
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
 
@@ -329,8 +334,8 @@ export default function OrganizationPage() {
                   <div className="absolute left-1/2 top-0 h-5 w-0.5 -translate-x-1/2 bg-slate-500" />
               <h2 className="rounded-xl bg-sky-900 py-2.5 text-center font-semibold text-white">補助金事業部</h2>
               <div className="mt-2 flex flex-col gap-2">
-                <Zone id="s-lead" {...dutyProps('s-lead')} label="補助金事業部 責任者" className="border-sky-900">{cardsIn('s-lead')}</Zone>
-                <Zone id="s-goal" {...dutyProps('s-goal')} label="進捗・目標管理" className="border-slate-400">{cardsIn('s-goal')}</Zone>
+                <MiniZone id="s-lead" {...dutyProps('s-lead')} label="補助金事業部 責任者" bar className="border-l-4 !border-l-sky-900">{cardsIn('s-lead')}</MiniZone>
+                <MiniZone id="s-goal" {...dutyProps('s-goal')} label="進捗・目標管理" bar className="border-l-4 !border-l-slate-500">{cardsIn('s-goal')}</MiniZone>
                 <div className="grid grid-cols-3 items-start gap-3">
                   {DEPARTMENTS.map(d => (
                     <div key={d.key} className={`flex flex-col gap-2 rounded-xl p-2 ${d.bg}`}>
@@ -344,7 +349,7 @@ export default function OrganizationPage() {
                         ))}
                       </div>
                       {d.positions.map(([id, label]) => (
-                        <Zone key={id} id={id!} {...dutyProps(id!)} label={label!} card labelClass={d.text} className={`border-l-4 ${d.border}`}>{cardsIn(id!)}</Zone>
+                        <MiniZone key={id} id={id!} {...dutyProps(id!)} label={label!} roomy labelClass={d.text} className={`border-l-4 ${d.border}`}>{cardsIn(id!)}</MiniZone>
                       ))}
                     </div>
                   ))}
@@ -361,21 +366,20 @@ export default function OrganizationPage() {
                   <span className="block text-xs font-normal">{showCreative ? '▲ クリックで閉じる' : '▼ クリックで表示'}</span>
                 </button>
                 {showCreative && (<>
-                <p className="mb-1 mt-2 text-xs text-slate-400">業務範囲</p>
+                <p className="mt-2 text-xs text-slate-400">業務範囲</p>
                 {editable ? (
-                  <textarea className="input w-full text-sm" rows={Math.max(chart.scope.c.length, 3)} value={chart.scope.c.join('\n')}
+                  <textarea className="input w-full text-xs" rows={Math.max(chart.scope.c.length, 3)} value={chart.scope.c.join('\n')}
                     onChange={e => update(c => ({ ...c, scope: { ...c.scope, c: e.target.value.split('\n') } }))} />
                 ) : (
                   <ul className="list-disc rounded-lg bg-slate-100 py-2 pl-6 pr-3 text-sm text-slate-700">
                     {chart.scope.c.filter(t => t.trim()).map((t, n) => <li key={n}>{t}</li>)}
                   </ul>
                 )}
-                {CREATIVE.map(([key, label]) => (
-                  <div key={key}>
-                    <div className="mx-auto h-5 w-0.5 bg-slate-500" />
-                    <Zone id={`c-${key}`} {...dutyProps(`c-${key}`)} label={label} className="border-amber-700">{cardsIn(`c-${key}`)}</Zone>
-                  </div>
-                ))}
+                <div className="mt-2 flex flex-col gap-2">
+                  {CREATIVE.map(([key, label]) => (
+                    <MiniZone key={key} id={`c-${key}`} {...dutyProps(`c-${key}`)} label={label} roomy labelClass="text-amber-700" className="border-l-4 !border-l-amber-700">{cardsIn(`c-${key}`)}</MiniZone>
+                  ))}
+                </div>
                 </>)}
                 </div>
               </div>
@@ -389,20 +393,24 @@ export default function OrganizationPage() {
                 </div>
                 <div className="grid grid-cols-4 items-start gap-3">
                   {(chart.jobs ?? []).map(job => (
-                    <div key={job.id} className="rounded-lg border-2 border-dashed border-rose-300 bg-white p-2">
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-semibold text-rose-700">{job.name}</p>
+                    <div key={job.id} className="rounded-md border border-dashed border-rose-300 bg-white px-2.5 py-1.5">
+                      <div className="flex items-center gap-2">
+                        <button className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={openJob === job.id}
+                          onClick={() => setOpenJob(o => (o === job.id ? null : job.id))}>
+                          <span className="whitespace-nowrap text-xs font-semibold text-rose-700">{job.name}</span>
+                          <span className="truncate text-xs text-slate-600">{job.detail.split('\n')[0]!.replace(/^職種：/, '') || '職種を入力'}</span>
+                        </button>
                         {editable && (
                           <button className="text-xs text-slate-400 hover:text-rose-600" aria-label={`${job.name}を削除`}
                             onClick={() => { if (confirm(`${job.name}を削除しますか？`)) update(c => ({ ...c, jobs: c.jobs?.filter(j => j.id !== job.id), cards: c.cards.filter(x => x.name !== job.name) })) }}>×</button>
                         )}
                       </div>
-                      {editable ? (
-                        <textarea className="w-full resize-none rounded bg-transparent px-1 text-xs text-slate-600 hover:bg-slate-100 focus:bg-slate-100" rows={4} value={job.detail} aria-label={`${job.name}の内容`}
+                      {openJob === job.id && (editable ? (
+                        <textarea className="mt-1 w-full resize-none rounded bg-slate-50 px-1 text-xs text-slate-600" rows={4} value={job.detail} aria-label={`${job.name}の内容`}
                           onChange={e => update(c => ({ ...c, jobs: c.jobs?.map(j => (j.id === job.id ? { ...j, detail: e.target.value } : j)) }))} />
                       ) : (
-                        <p className="whitespace-pre-line text-xs text-slate-600">{job.detail}</p>
-                      )}
+                        <p className="mt-1 whitespace-pre-line text-xs text-slate-600">{job.detail}</p>
+                      ))}
                     </div>
                   ))}
                 </div>
