@@ -161,6 +161,7 @@ export type DbEvent = {
   category: 'sales' | 'first_meeting' | 'meeting' | 'deadline' | 'internal'
   notes: string | null
   assigned_user_id: string | null
+  google_event_id: string | null
   profiles: { full_name: string } | null
 }
 
@@ -879,6 +880,27 @@ export async function insertEvent(input: {
     created_by: user?.id ?? null,
   })
   if (error) throw error
+}
+
+export async function updateEvent(id: string, input: {
+  title: string
+  event_date: string
+  start_time: string
+  end_time: string
+  category: string
+  notes: string | null
+  assigned_user_id?: string
+}) {
+  // 権限がない場合はエラーにならず0件になるため、更新できた行を確かめる
+  const { data, error } = await db().from('events').update(input).eq('id', id).select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('この予定を編集する権限がありません')
+}
+
+export async function deleteEvent(id: string) {
+  const { data, error } = await db().from('events').delete().eq('id', id).select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('この予定を削除する権限がありません')
 }
 
 // ── 受信トレイ ───────────────────────────────────────
