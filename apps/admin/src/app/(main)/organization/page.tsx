@@ -120,7 +120,7 @@ function Zone({ id, label, className = '', card = false, labelClass = 'text-slat
     <div className={`bg-white p-2 ${card ? 'rounded-lg' : 'rounded-xl border-2'} ${className}`}>
       <p className={`text-sm font-semibold ${align} ${labelClass}`}>{label}</p>
       {onDuty ? (
-        <textarea className={`mb-1 w-full resize-none rounded bg-transparent px-1 text-xs text-slate-500 hover:bg-slate-50 focus:bg-slate-50 ${align}`} rows={2} value={duty} placeholder="業務内容を入力" aria-label={`${label}の業務内容`} onChange={e => onDuty(e.target.value)} />
+        <textarea className={`mb-1 w-full resize-none rounded bg-transparent px-1 text-xs text-slate-500 hover:bg-slate-50 focus:bg-slate-50 ${align}`} rows={card ? 3 : 2} value={duty} placeholder="業務内容を入力" aria-label={`${label}の業務内容`} onChange={e => onDuty(e.target.value)} />
       ) : (
         duty && <p className={`mb-1 text-xs text-slate-500 ${align}`}>{duty}</p>
       )}
