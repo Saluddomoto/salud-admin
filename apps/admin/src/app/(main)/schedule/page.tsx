@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Modal } from '@/components/Modal'
-import { deleteEvent, fetchEvents, fetchProfiles, insertEvent, updateEvent, type DbEvent, type DbProfile } from '@/lib/db'
+import { deleteEvent, fetchEvents, fetchMyProfile, fetchProfiles, insertEvent, updateEvent, type DbEvent, type DbProfile } from '@/lib/db'
 
 const WEEK_DAYS = ['月', '火', '水', '木', '金', '土', '日']
 
@@ -70,9 +70,44 @@ function timeLabel(e: DbEvent): string {
 const dayLabel = (date: string) =>
   `${Number(date.slice(5, 7))}/${Number(date.slice(8))}（${'日月火水木金土'[new Date(`${date}T00:00:00`).getDay()]}）`
 
+const REPEATS = { none: '繰り返さない', weekly: '毎週', biweekly: '隔週', monthly: '毎月' } as const
+const MAX_REPEAT = 60
+
+/** 開始日から終了日までの繰り返しの日付。毎月は同じ日がない月を飛ばす */
+function repeatDates(start: string, until: string, repeat: string): string[] {
+  const first = new Date(`${start}T00:00:00`)
+  const dates: string[] = []
+  for (let i = 0; dates.length <= MAX_REPEAT; i++) {
+    const d = new Date(first)
+    if (repeat === 'monthly') d.setMonth(first.getMonth() + i, 1)
+    else d.setDate(first.getDate() + i * (repeat === 'biweekly' ? 14 : 7))
+    if (repeat === 'monthly') {
+      if (toISODate(d) > until) break
+      d.setDate(first.getDate())
+      if (d.getDate() !== first.getDate()) continue
+    }
+    if (toISODate(d) > until) break
+    dates.push(toISODate(d))
+  }
+  return dates
+}
+
 type FormState = { id?: string; date: string; userId: string; event?: DbEvent }
 
-function EventChip({ e, onClick }: { e: DbEvent; onClick: () => void }) {
+/** 参加メンバーを色の丸だけで表す（名前はマウスを合わせると出る） */
+function Dots({ ids, members }: { ids?: string[]; members: DbProfile[] }) {
+  const list = members.filter(m => ids?.includes(m.id))
+  if (list.length === 0) return null
+  return (
+    <span className="ml-1 inline-flex flex-shrink-0 gap-0.5 align-middle">
+      {list.map(m => (
+        <span key={m.id} className="h-2 w-2 rounded-full" style={{ background: assigneeColor(m.full_name) }} title={m.full_name} />
+      ))}
+    </span>
+  )
+}
+
+function EventChip({ e, members, onClick }: { e: DbEvent; members: DbProfile[]; onClick: () => void }) {
   const color = assigneeColor(e.profiles?.full_name)
   return (
     <button
@@ -82,7 +117,7 @@ function EventChip({ e, onClick }: { e: DbEvent; onClick: () => void }) {
       style={{ borderLeftColor: color, background: `${color}14` }}
       title={`${timeLabel(e)} ${e.title}`}
     >
-      <span className="block text-[10px] text-slate-500">{timeLabel(e)}</span>
+      <span className="block text-[10px] text-slate-500">{timeLabel(e)}<Dots ids={e.participant_ids} members={members} /></span>
       <span className="block truncate text-xs font-medium text-slate-800">{e.title}</span>
     </button>
   )
@@ -101,6 +136,12 @@ export default function SchedulePage() {
   const [dayList, setDayList] = useState<{ date: string; userId: string } | null>(null)
   const [mobileDay, setMobileDay] = useState(() => toISODate(new Date()))
   const [syncing, setSyncing] = useState(false)
+  const [repeat, setRepeat] = useState('none')
+  const [myId, setMyId] = useState('')
+
+  useEffect(() => {
+    fetchMyProfile().then(p => setMyId(p?.id ?? '')).catch(() => {})
+  }, [])
   const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()))
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()))
   const [saving,    setSaving]    = useState(false)
@@ -197,12 +238,16 @@ export default function SchedulePage() {
     filtered.filter(e => e.assigned_user_id === userId && e.event_date === date)
   const activeDay = weekDates.includes(mobileDay) ? mobileDay : weekFrom
 
+  // 下の予定一覧には、ログインしている本人の予定だけを出す
+  const myEvents = filtered.filter(e => e.assigned_user_id === myId || e.participant_ids?.includes(myId))
+
   const toggleMember = (id: string) =>
     setHidden(h => h.includes(id) ? h.filter(x => x !== id) : [...h, id])
 
-  const openNew = (date = today, userId = '') => setForm({ date, userId })
+  const openNew = (date = today, userId = '') => { setRepeat('none'); setForm({ date, userId }) }
   const openEdit = (e: DbEvent) => {
     setDetail(null)
+    setRepeat('none')
     setForm({ id: e.id, date: e.event_date, userId: e.assigned_user_id ?? '', event: e })
   }
   const openDetail = (e: DbEvent) => { setDayList(null); setDetail(e) }
@@ -220,11 +265,12 @@ export default function SchedulePage() {
     }
   }
 
-  const handleDelete = async (e: DbEvent) => {
+  const handleDelete = async (e: DbEvent, following = false) => {
     const where = e.google_event_id ? '\nGoogleカレンダーからも削除されます（繰り返しの予定は、この日の分だけ）。' : ''
-    if (!confirm(`「${e.title}」を削除しますか？${where}`)) return
+    const target = following ? `${dayLabel(e.event_date)}以降の「${e.title}」をすべて` : `「${e.title}」を`
+    if (!confirm(`${target}削除しますか？${where}`)) return
     try {
-      await deleteEvent(e.id)
+      await deleteEvent(e.id, following)
       setDetail(null)
       load()
     } catch (err) {
@@ -242,6 +288,7 @@ export default function SchedulePage() {
     setSaving(true)
     try {
       const input = {
+        participant_ids: f.getAll('participant_ids').map(String),
         title:      String(f.get('title')),
         event_date: String(f.get('event_date')),
         start_time: String(f.get('start_time')),
@@ -251,7 +298,13 @@ export default function SchedulePage() {
         assigned_user_id: String(f.get('assigned_user_id') || '') || undefined,
       }
       if (form?.id) await updateEvent(form.id, input)
-      else await insertEvent(input)
+      else if (repeat === 'none') await insertEvent(input)
+      else {
+        const dates = repeatDates(input.event_date, String(f.get('repeat_until')), repeat)
+        if (dates.length === 0) throw new Error('終了日は開始日以降にしてください')
+        if (dates.length > MAX_REPEAT) throw new Error(`繰り返しは${MAX_REPEAT}回までです。終了日を早めてください`)
+        await insertEvent({ ...input, dates })
+      }
       setForm(null)
       load()
     } catch (e) {
@@ -327,7 +380,7 @@ export default function SchedulePage() {
                   <th className="w-24 border-b border-slate-100" />
                   {weekDates.map(date => (
                     <th key={date} className={`border-b border-l border-slate-100 py-2 text-xs font-semibold ${date === today ? 'bg-brand-50 text-brand-600' : 'text-slate-600'}`}>
-                      {dayLabel(date)}
+                      <button type="button" className="w-full hover:underline" onClick={() => openNew(date)} title="この日に予定を追加">{dayLabel(date)}</button>
                     </th>
                   ))}
                 </tr>
@@ -347,7 +400,7 @@ export default function SchedulePage() {
                           className={`group h-24 cursor-pointer border-b border-l border-slate-100 p-1 align-top hover:bg-slate-50 ${date === today ? 'bg-brand-50/50' : ''}`}
                         >
                           <div className="space-y-1">
-                            {list.slice(0, CELL_LIMIT).map(e => <EventChip key={e.id} e={e} onClick={() => openDetail(e)} />)}
+                            {list.slice(0, CELL_LIMIT).map(e => <EventChip key={e.id} e={e} members={members} onClick={() => openDetail(e)} />)}
                             {list.length > CELL_LIMIT && (
                               <button type="button" className="px-1 text-[11px] font-medium text-brand-600" onClick={ev => { ev.stopPropagation(); setDayList({ date, userId: m.id }) }}>
                                 他{list.length - CELL_LIMIT}件
@@ -382,7 +435,7 @@ export default function SchedulePage() {
                     <button type="button" className="text-xs text-brand-600" onClick={() => openNew(activeDay, m.id)}>+ 追加</button>
                   </div>
                   <div className="space-y-1">
-                    {eventsOf(m.id, activeDay).map(e => <EventChip key={e.id} e={e} onClick={() => openDetail(e)} />)}
+                    {eventsOf(m.id, activeDay).map(e => <EventChip key={e.id} e={e} members={members} onClick={() => openDetail(e)} />)}
                     {eventsOf(m.id, activeDay).length === 0 && <p className="text-xs text-slate-400">予定なし</p>}
                   </div>
                 </div>
@@ -409,7 +462,7 @@ export default function SchedulePage() {
             const extra = dayEvents.length - shown.length
 
             return (
-              <div key={date} className={`min-h-[104px] p-1.5 ${isToday ? 'bg-brand-50/50' : !inMonth ? 'bg-slate-50/40' : isWeekend ? 'bg-slate-50/40' : ''}`}>
+              <div key={date} onClick={() => openNew(date)} title="この日に予定を追加" className={`min-h-[104px] cursor-pointer p-1.5 hover:bg-slate-100 ${isToday ? 'bg-brand-50/50' : !inMonth ? 'bg-slate-50/40' : isWeekend ? 'bg-slate-50/40' : ''}`}>
                 <p className={`mb-1 text-right text-xs font-semibold ${isToday ? 'text-brand-600' : !inMonth ? 'text-slate-300' : 'text-slate-600'}`}>
                   {parseInt(date.slice(8), 10)}
                 </p>
@@ -420,16 +473,16 @@ export default function SchedulePage() {
                     return (
                       <div
                         key={e.id}
-                        onClick={() => openDetail(e)}
+                        onClick={ev => { ev.stopPropagation(); openDetail(e) }}
                         className="cursor-pointer truncate rounded px-1 py-0.5 text-[10px] font-medium leading-tight"
                         style={{ background: `${aColor}1a`, color: aColor }}
                         title={`${fmtTime(e.start_time)} ${e.title}（${meta.label}・${e.profiles?.full_name ?? '—'}）`}
                       >
-                        {fmtTime(e.start_time)} {e.title}
+                        {fmtTime(e.start_time)} {e.title}<Dots ids={e.participant_ids} members={members} />
                       </div>
                     )
                   })}
-                  {extra > 0 && <button type="button" className="px-1 text-[10px] text-brand-600" onClick={() => setDayList({ date, userId: '' })}>+{extra}件</button>}
+                  {extra > 0 && <button type="button" className="px-1 text-[10px] text-brand-600" onClick={ev => { ev.stopPropagation(); setDayList({ date, userId: '' }) }}>+{extra}件</button>}
                 </div>
               </div>
             )
@@ -445,7 +498,7 @@ export default function SchedulePage() {
           const isWeekend = i >= 5
 
           return (
-            <div key={date} className={`min-h-[420px] ${isToday ? 'bg-brand-50/50' : isWeekend ? 'bg-slate-50/50' : ''}`}>
+            <div key={date} onClick={() => openNew(date)} title="この日に予定を追加" className={`min-h-[420px] cursor-pointer hover:bg-slate-100 ${isToday ? 'bg-brand-50/50' : isWeekend ? 'bg-slate-50/50' : ''}`}>
               <div className={`border-b border-slate-100 px-3 py-2.5 text-center ${isToday ? 'bg-brand-600 text-white' : ''}`}>
                 <p className={`text-xs ${isToday ? 'text-brand-100' : 'text-slate-400'}`}>{WEEK_DAYS[i]}</p>
                 <p className={`text-lg font-bold ${isToday ? 'text-white' : isWeekend ? 'text-slate-400' : 'text-slate-800'}`}>
@@ -459,14 +512,14 @@ export default function SchedulePage() {
                   return (
                     <div
                       key={e.id}
-                      onClick={() => openDetail(e)}
+                      onClick={ev => { ev.stopPropagation(); openDetail(e) }}
                       className="cursor-pointer rounded-lg border-l-[3px] bg-white p-2 shadow-sm transition-shadow hover:shadow"
                       style={{ borderLeftColor: aColor }}
                       title={e.notes ?? undefined}
                     >
                       <div className="flex items-center gap-1">
                         <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full" style={{ background: aColor }} />
-                        <p className="text-xs font-semibold leading-snug text-slate-800">{e.title}</p>
+                        <p className="text-xs font-semibold leading-snug text-slate-800">{e.title}<Dots ids={e.participant_ids} members={members} /></p>
                       </div>
                       <p className="mt-0.5 text-[10px] text-slate-400">
                         {e.start_time === e.end_time
@@ -488,20 +541,20 @@ export default function SchedulePage() {
       {/* 今後の予定リスト */}
       {view !== 'members' && (
       <div className="card p-5">
-        <h3 className="mb-4 font-semibold text-slate-900">{view === 'month' ? '今月の予定' : '今週の予定'}</h3>
+        <h3 className="mb-4 font-semibold text-slate-900">{view === 'month' ? '今月の自分の予定' : '今週の自分の予定'}</h3>
         {loading && <p className="py-8 text-center text-sm text-slate-400">読み込み中...</p>}
-        {!loading && filtered.length === 0 && (
+        {!loading && myEvents.length === 0 && (
           <p className="py-8 text-center text-sm text-slate-400">{view === 'month' ? 'この月の予定はありません' : 'この週の予定はありません'}</p>
         )}
         <div className="space-y-2">
-          {filtered.map(e => {
+          {myEvents.map(e => {
             const meta = CATEGORY_META[e.category]
             const aColor = assigneeColor(e.profiles?.full_name)
             return (
               <div key={e.id} onClick={() => openDetail(e)} className="flex cursor-pointer items-center gap-3 rounded-xl p-2.5 transition-colors hover:bg-slate-50">
                 <div className="h-10 w-1 flex-shrink-0 rounded-full" style={{ background: aColor }} />
                 <div className="flex-1">
-                  <p className="text-sm font-medium text-slate-800">{e.title}</p>
+                  <p className="text-sm font-medium text-slate-800">{e.title}<Dots ids={e.participant_ids} members={members} /></p>
                   <p className="text-xs text-slate-400">
                     {e.event_date.slice(5).replace('-', '/')}{' '}
                     {e.start_time === e.end_time
@@ -557,11 +610,39 @@ export default function SchedulePage() {
             </div>
           </div>
           <div>
+            <p className="mb-1.5 text-sm font-medium text-slate-700">参加メンバー</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              {rowMembers.map(m => (
+                <label key={m.id} className="flex items-center gap-1.5 text-sm text-slate-700">
+                  <input type="checkbox" name="participant_ids" value={m.id} defaultChecked={form?.event?.participant_ids?.includes(m.id)} />
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: assigneeColor(m.full_name) }} />
+                  {m.full_name}
+                </label>
+              ))}
+            </div>
+          </div>
+          {!form?.id && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-slate-700">繰り返し</label>
+                <select className="input" value={repeat} onChange={e => setRepeat(e.target.value)}>
+                  {Object.entries(REPEATS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                </select>
+              </div>
+              {repeat !== 'none' && (
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700">繰り返しの終了日 *</label>
+                  <input name="repeat_until" type="date" required className="input" />
+                </div>
+              )}
+            </div>
+          )}
+          <div>
             <label className="mb-1.5 block text-sm font-medium text-slate-700">メモ</label>
             <textarea name="notes" disabled={!!form?.event?.google_event_id} rows={2} defaultValue={form?.event?.notes ?? ''} className="input" />
           </div>
           {form?.event?.google_event_id && (
-            <p className="text-xs text-slate-400">Googleカレンダーの予定は、件名と日時だけ変更できます。</p>
+            <p className="text-xs text-slate-400">Googleカレンダーの予定は、件名・日時・参加メンバーを変更できます（参加メンバーはこのシステムだけに記録します）。</p>
           )}
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <button type="button" className="btn-secondary text-sm" onClick={() => setForm(null)}>キャンセル</button>
@@ -577,12 +658,18 @@ export default function SchedulePage() {
           <div className="space-y-3 text-sm text-slate-700">
             <p>{dayLabel(detail.event_date)} {timeLabel(detail)}</p>
             <p>担当：{detail.profiles?.full_name ?? '—'}　／　{CATEGORY_META[detail.category].label}</p>
+            {detail.participant_ids?.length > 0 && (
+              <p>参加<Dots ids={detail.participant_ids} members={members} />　{members.filter(m => detail.participant_ids.includes(m.id)).map(m => m.full_name).join('、')}</p>
+            )}
             {detail.notes && <p className="whitespace-pre-wrap text-slate-500">{detail.notes}</p>}
             {detail.google_event_id && (
               <p className="border-t border-slate-100 pt-3 text-xs text-slate-400">Googleカレンダーの予定です。編集・削除はGoogleカレンダーにも反映されます。</p>
             )}
             <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-              <button type="button" className="btn-secondary text-sm" onClick={() => handleDelete(detail)}>削除</button>
+              {detail.series_id && !detail.google_event_id && (
+                <button type="button" className="btn-secondary text-sm" onClick={() => handleDelete(detail, true)}>これ以降すべて削除</button>
+              )}
+              <button type="button" className="btn-secondary text-sm" onClick={() => handleDelete(detail)}>{detail.series_id ? 'この日だけ削除' : '削除'}</button>
               <button type="button" className="btn-primary text-sm" onClick={() => openEdit(detail)}>編集</button>
             </div>
           </div>
@@ -593,7 +680,7 @@ export default function SchedulePage() {
         <div className="space-y-1.5">
           {dayList && filtered
             .filter(e => e.event_date === dayList.date && (!dayList.userId || e.assigned_user_id === dayList.userId))
-            .map(e => <EventChip key={e.id} e={e} onClick={() => openDetail(e)} />)}
+            .map(e => <EventChip key={e.id} e={e} members={members} onClick={() => openDetail(e)} />)}
         </div>
       </Modal>
     </div>

@@ -163,6 +163,8 @@ export type DbEvent = {
   notes: string | null
   assigned_user_id: string | null
   google_event_id: string | null
+  series_id: string | null
+  participant_ids: string[]
   profiles: { full_name: string } | null
 }
 
@@ -864,7 +866,9 @@ export async function fetchEvents(from: string, to: string): Promise<DbEvent[]> 
   return (data as DbEvent[]).filter(e => !(e.google_event_id && isPrivateEventTitle(e.title)))
 }
 
-export async function insertEvent(input: {
+export async function insertEvent({ dates, ...input }: {
+  dates?: string[] // 繰り返し予定の日付（2件以上なら同じ series_id でまとめて登録する）
+  participant_ids?: string[]
   title: string
   event_date: string
   start_time: string
@@ -875,11 +879,15 @@ export async function insertEvent(input: {
 }) {
   const client = db()
   const { data: { user } } = await client.auth.getUser()
-  const { error } = await client.from('events').insert({
+  const seriesId = dates && dates.length > 1 ? crypto.randomUUID() : null
+  const rows = (dates?.length ? dates : [input.event_date]).map(event_date => ({
     ...input,
+    event_date,
     assigned_user_id: input.assigned_user_id || user?.id || null,
     created_by: user?.id ?? null,
-  })
+    ...(seriesId ? { series_id: seriesId } : {}),
+  }))
+  const { error } = await client.from('events').insert(rows)
   if (error) throw error
 }
 
@@ -899,6 +907,7 @@ export async function updateEvent(id: string, input: {
   category: string
   notes: string | null
   assigned_user_id?: string
+  participant_ids?: string[]
 }) {
   await requestEventChange('/api/schedule/event', {
     method: 'PATCH',
@@ -907,8 +916,9 @@ export async function updateEvent(id: string, input: {
   })
 }
 
-export async function deleteEvent(id: string) {
-  await requestEventChange(`/api/schedule/event?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+export async function deleteEvent(id: string, following = false) {
+  const query = `id=${encodeURIComponent(id)}${following ? '&following=1' : ''}`
+  await requestEventChange(`/api/schedule/event?${query}`, { method: 'DELETE' })
 }
 
 // ── 受信トレイ ───────────────────────────────────────

@@ -18,7 +18,7 @@ async function authorize(id: string) {
   const admin = createAdminClient()
   const [{ data: me }, { data: event }] = await Promise.all([
     admin.from('profiles').select('role, is_active').eq('id', user.id).maybeSingle(),
-    admin.from('events').select('id, google_event_id, assigned_user_id').eq('id', id).maybeSingle(),
+    admin.from('events').select('id, google_event_id, assigned_user_id, series_id, event_date, title, start_time, end_time').eq('id', id).maybeSingle(),
   ])
   if (!me?.is_active) return { error: fail('権限がありません', 403) }
   if (!event) return { error: fail('予定が見つかりません。画面を読み込み直してください', 404) }
@@ -29,7 +29,7 @@ async function authorize(id: string) {
     return { error: fail('この予定を変更する権限がありません', 403) }
   }
   // 全員分を直せる人以外は、これまでどおりデータベースの権限（自分の予定のみ）に従う
-  return { gid, db: all || gid ? admin : client }
+  return { gid, event, db: all || gid ? admin : client }
 }
 
 const caught = (e: unknown) => {
@@ -41,7 +41,7 @@ const caught = (e: unknown) => {
 export async function PATCH(req: Request) {
   const body = await req.json() as {
     id: string; title: string; event_date: string; start_time: string; end_time: string
-    category?: string; notes?: string | null; assigned_user_id?: string
+    category?: string; notes?: string | null; assigned_user_id?: string; participant_ids?: string[]
   }
   if (!body.title?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(body.event_date) || !/^\d{2}:\d{2}/.test(body.start_time)) {
     return fail('件名・日付・時刻を入力してください', 400)
@@ -54,9 +54,15 @@ export async function PATCH(req: Request) {
 
     const basic = { title: body.title, event_date: body.event_date, start_time: body.start_time, end_time: body.end_time }
     // Googleの予定は、担当・カテゴリ・メモを同期で決めているため、件名と日時だけを変える
-    if (auth.gid) await updateGoogleEvent(auth.gid, basic)
-    const changes = auth.gid ? basic : {
-      ...basic, category: body.category, notes: body.notes,
+    // 参加メンバーだけを変えたときは、Google側は触らない
+    const before = auth.event
+    const changed = before.title !== basic.title || before.event_date !== basic.event_date
+      || String(before.start_time).slice(0, 5) !== basic.start_time.slice(0, 5)
+      || String(before.end_time).slice(0, 5) !== basic.end_time.slice(0, 5)
+    if (auth.gid && changed) await updateGoogleEvent(auth.gid, basic)
+    const participants = body.participant_ids ? { participant_ids: body.participant_ids } : {}
+    const changes = auth.gid ? { ...basic, ...participants } : {
+      ...basic, ...participants, category: body.category, notes: body.notes,
       ...(body.assigned_user_id ? { assigned_user_id: body.assigned_user_id } : {}),
     }
     const { data, error } = await auth.db.from('events').update(changes).eq('id', body.id).select('id')
@@ -69,13 +75,20 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const id = new URL(req.url).searchParams.get('id') ?? ''
+  const params = new URL(req.url).searchParams
+  const id = params.get('id') ?? ''
+  const following = params.get('following') === '1' // 繰り返し予定の、この日以降をまとめて削除
   try {
     const auth = await authorize(id)
     if ('error' in auth) return auth.error
 
     if (auth.gid) await deleteGoogleEvent(auth.gid)
-    const { data, error } = await auth.db.from('events').delete().eq('id', id).select('id')
+    const seriesId = auth.event.series_id as string | null
+    const query = auth.db.from('events').delete()
+    const { data, error } = await (following && seriesId
+      ? query.eq('series_id', seriesId).gte('event_date', auth.event.event_date)
+      : query.eq('id', id)
+    ).select('id')
     if (error) throw error
     if (!data?.length) return fail('この予定を削除する権限がありません', 403)
     return NextResponse.json({ ok: true })
