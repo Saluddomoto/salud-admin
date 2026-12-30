@@ -115,6 +115,8 @@ export async function GET(req: Request) {
   return NextResponse.json({
     periods,
     applications,
+    // 推移グラフ用（顧客名などは含めない）
+    applied: applied.map(a => ({ month: a.month, category: a.category, status: a.status })),
     categories,
     rows: rows
       .map(r => ({

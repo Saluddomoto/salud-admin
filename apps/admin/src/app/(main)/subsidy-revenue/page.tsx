@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { TargetTrend } from '@/components/subsidy/TargetTrend'
 
 type Item = { id: string; date: string; payer: string; category: string; amount: number; status: 'confirmed' | 'forecast' }
 type Tally = { applied: number; accepted: number; rejected: number; waiting: number }
@@ -10,7 +11,7 @@ type Plan = {
   apply?: [number, number]; rate?: number; market?: { rate: number; source: string }
   floorCount: number; floor: number; marketFloorCount: number; marketFloor: number; marketMaxCount: number; marketMax: number
 }
-type Data = { periods: Period[]; applications: { total: Tally; categories: (Tally & { name: string })[] }; categories: { name: string; plan?: Plan; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
+type Data = { applied: { month: number; category: string; status: string }[]; periods: Period[]; applications: { total: Tally; categories: (Tally & { name: string })[] }; categories: { name: string; plan?: Plan; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
 
 const yen = (n: number) => `¥${Math.round(n).toLocaleString()}`
 const man = (n: number) => `${Math.round(n / 10_000).toLocaleString()}万円`
@@ -123,6 +124,8 @@ export default function SubsidyRevenuePage() {
               </p>
             </div>
           )}
+
+          {tiered && <TargetTrend year={year} rows={rows} applied={data.applied} categories={data.categories} />}
 
           <div className="card overflow-x-auto p-4">
             <h3 className="mb-1 font-semibold text-slate-900">申請件数・採択件数</h3>
