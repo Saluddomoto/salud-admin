@@ -6,7 +6,12 @@ import { CSS } from '@dnd-kit/utilities'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { createClient } from '@/lib/supabase'
 
-const OWNER_ID = '488407d5-a0d2-4c49-a4ac-93fac2bbaab8' // 堂本さん。編集はこの人だけ（DB側のRLSでも制限）
+const OWNER_ID = '488407d5-a0d2-4c49-a4ac-93fac2bbaab8' // 堂本さん。内容の編集はこの人だけ
+// カードの移動と保存だけできる人（DB側のRLSでも、書き込みは堂本さんとこの人たちに制限）
+const MOVER_IDS = [
+  'df64943f-51dc-4a2f-835a-71a550feeab8', // 栗原淳さん
+  'e3728f26-0ed5-49b7-b3d9-1dd82c768674', // 和家智也さん
+]
 
 type Card = { id: string; name: string; duty: string; zone: string }
 type Job = { id: string; name: string; detail: string } // ほしい人材（求人カード）。札は同じ名前のカード
@@ -86,11 +91,11 @@ const DEFAULT_PLACE: Record<string, [string, string]> = {
 }
 
 // 札をクリックして選び、移したい枠をクリックすると移動する（ドラッグでも移動できる）
-function CardView({ card, editable, selected, movingFrom, onSelect, onRename, onCopy, onRemove }: {
-  card: Card; editable: boolean; selected: boolean; movingFrom: string | null
+function CardView({ card, movable, editable, selected, movingFrom, onSelect, onRename, onCopy, onRemove }: {
+  card: Card; movable: boolean; editable: boolean; selected: boolean; movingFrom: string | null
   onSelect: () => void; onRename: (name: string) => void; onCopy: () => void; onRemove: () => void
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: card.id, disabled: !editable })
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: card.id, disabled: !movable })
   const job = card.name.startsWith('求人')
   const color = job
     ? (selected ? 'border-rose-700 bg-rose-700 text-white' : 'border-dashed border-rose-600 bg-rose-50 text-rose-700')
@@ -98,8 +103,8 @@ function CardView({ card, editable, selected, movingFrom, onSelect, onRename, on
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform) }}
       className={`inline-flex max-w-full items-center gap-1 rounded-full border px-3 py-0.5 shadow-sm ${color} ${isDragging ? 'relative z-10 opacity-80' : ''}`}>
-      <button {...(editable ? { ...attributes, ...listeners } : {})} disabled={!editable}
-        className={`truncate text-xs font-semibold ${editable ? 'cursor-pointer touch-none' : ''}`}
+      <button {...(movable ? { ...attributes, ...listeners } : {})} disabled={!movable}
+        className={`truncate text-xs font-semibold ${movable ? 'cursor-pointer touch-none' : ''}`}
         onClick={e => {
           if (movingFrom !== null && movingFrom !== card.zone) return // 別の枠の札なら、その枠へ移す
           e.stopPropagation()
@@ -197,6 +202,8 @@ export default function OrganizationPage() {
   const saved = Object.keys(years ?? {}).map(Number).sort((a, b) => a - b)
   const source = saved.filter(y => y < year).pop() ?? saved[0]
   const [editable, setEditable] = useState(false)
+  const [movable, setMovable] = useState(false)
+  const [savedAt, setSavedAt] = useState<string | null>(null) // 読み込んだ内容の保存日時
   const [dirty, setDirty] = useState(false)
   const [tab, setTab] = useState<'inside' | 'partners'>('inside')
   const [message, setMessage] = useState('')
@@ -210,8 +217,10 @@ export default function OrganizationPage() {
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
       setEditable(user?.id === OWNER_ID)
-      const { data: row, error } = await supabase.from('org_chart').select('data').maybeSingle()
+      setMovable(user?.id === OWNER_ID || MOVER_IDS.includes(user?.id ?? ''))
+      const { data: row, error } = await supabase.from('org_chart').select('data, updated_at').maybeSingle()
       if (error) throw error
+      setSavedAt(row?.updated_at ?? null)
       const stored = row?.data as (Partial<Chart> & { years?: Record<string, Chart> }) | undefined
       if (stored?.years) return setYears(stored.years)
       // 年度に分ける前に保存した内容は、今年の分として扱う
@@ -235,8 +244,14 @@ export default function OrganizationPage() {
   const onDragEnd = ({ active, over }: DragEndEvent) => { if (over) patch(String(active.id), { zone: String(over.id) }) }
 
   const save = async () => {
-    const { error } = await createClient().from('org_chart').upsert({ id: 1, data: { years }, updated_at: new Date().toISOString() })
+    const table = createClient().from('org_chart')
+    const next = { data: { years }, updated_at: new Date().toISOString() }
+    const { data: rows, error } = savedAt
+      ? await table.update(next).eq('id', 1).eq('updated_at', savedAt).select('updated_at')
+      : await table.insert({ id: 1, ...next }).select('updated_at')
     if (error) return setMessage(`保存に失敗しました：${error.message}`)
+    if (!rows?.length) return setMessage('ほかの人が先に保存したため、保存できませんでした。ページを読み込み直してから、もう一度変更してください。')
+    setSavedAt(rows[0]!.updated_at)
     setDirty(false)
     setMessage('保存しました')
   }
@@ -253,7 +268,7 @@ export default function OrganizationPage() {
     onPick: moveTo(zone),
   })
   const cardView = (c: Card) => (
-    <CardView key={c.id} card={c} editable={editable} selected={picked === c.id} movingFrom={pickedCard?.zone ?? null}
+    <CardView key={c.id} card={c} movable={movable} editable={editable} selected={picked === c.id} movingFrom={pickedCard?.zone ?? null}
       onSelect={() => setPicked(p => (p === c.id ? null : c.id))}
       onRename={name => patch(c.id, { name })}
       onCopy={() => { update(ch => ({ ...ch, cards: [...ch.cards, { ...c, id: crypto.randomUUID() }] })); setPicked(null) }}
@@ -291,10 +306,10 @@ export default function OrganizationPage() {
           {editable && <button className="btn-primary text-sm" onClick={copyYear}>{source}年度をコピーして作る</button>}
         </div>
       )}
-      {editable && chart && (
+      {movable && chart && (
         <div className="flex flex-wrap items-center gap-3">
           <button className="btn-primary text-sm" disabled={!dirty} onClick={save}>保存</button>
-          <button className="btn-secondary text-sm" onClick={() => update(c => ({ ...c, cards: [...c.cards, { id: crypto.randomUUID(), name: '名前', duty: '', zone: 'pool' }] }))}>＋カードを追加（兼務もこれで）</button>
+          {editable && <button className="btn-secondary text-sm" onClick={() => update(c => ({ ...c, cards: [...c.cards, { id: crypto.randomUUID(), name: '名前', duty: '', zone: 'pool' }] }))}>＋カードを追加（兼務もこれで）</button>}
           {dirty && <span className="text-xs text-amber-600">未保存の変更があります</span>}
         </div>
       )}
@@ -309,7 +324,7 @@ export default function OrganizationPage() {
 
       {chart && tab === 'inside' && (
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-          {editable && <p className="text-xs text-slate-500">名前をクリックしてから移したい枠をクリックすると移動します。選んでいる札の ✎ で名前の変更、⧉ でコピー（兼務）、× で取り外しができます。変えたあとは「保存」を押してください。</p>}
+          {movable && <p className="text-xs text-slate-500">名前をクリックしてから移したい枠をクリックすると移動します。{editable && '選んでいる札の ✎ で名前の変更、⧉ でコピー（兼務）、× で取り外しができます。'}変えたあとは「保存」を押してください。</p>}
           <div className="overflow-x-auto pb-2">
             <div className="min-w-[62rem]">
               <MiniZone id="top" {...dutyProps('top')} label="代表" dark labelClass="text-white" className="mx-auto max-w-xl">{cardsIn('top')}</MiniZone>
