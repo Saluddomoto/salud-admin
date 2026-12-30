@@ -7,6 +7,7 @@ import {
   categoryForDate, matchRevenueCategoryFromSubsidyName,
 } from '@/lib/revenueCategories'
 import { SUBSIDY_REVENUE_VIEWER_IDS } from '@/lib/subsidyViewers'
+import { SUBSIDY_PLANS } from '@/lib/subsidyPlan'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,12 +49,25 @@ export async function GET(req: Request) {
     .filter(c => c.businessLine === 'subsidy')
     .map(c => {
       const o = targets.data.find(t => t.category === c.name)
-      const target = annualTargetAmount(o
+      const current = o
         ? { ...c, annualTargetCount: Number(o.target_count), unitPrice: Number(o.unit_price), isMonthly: o.is_monthly }
-        : c)
+        : c
+      const target = annualTargetAmount(current)
+      const plan = SUBSIDY_PLANS[year]?.[c.name]
+      // 固め・市場の採択率での金額も、単価は目標設定の値を使う
+      const amountOf = (count: number) => annualTargetAmount({ ...current, annualTargetCount: count })
+      const byMarket = (i: 0 | 1) => plan?.apply && plan.market
+        ? Math.round(plan.apply[i] * plan.market.rate)
+        : i === 0 ? plan?.floorCount ?? 0 : current.annualTargetCount
       const own = rows.filter(r => r.category === c.name)
       return {
         name: c.name, target,
+        plan: plan && {
+          ...plan,
+          floor: amountOf(plan.floorCount),
+          marketFloorCount: byMarket(0), marketFloor: amountOf(byMarket(0)),
+          marketMaxCount: byMarket(1), marketMax: amountOf(byMarket(1)),
+        },
         targetCount: o ? Number(o.target_count) : c.annualTargetCount,
         count: countCustomers(own.filter(r => r.status === 'confirmed')),
         countWithForecast: countCustomers(own),

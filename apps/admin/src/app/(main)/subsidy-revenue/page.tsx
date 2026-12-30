@@ -6,9 +6,15 @@ import { PageHeader } from '@/components/layout/PageHeader'
 type Item = { id: string; date: string; payer: string; category: string; amount: number; status: 'confirmed' | 'forecast' }
 type Tally = { applied: number; accepted: number; rejected: number; waiting: number }
 type Period = { from: number; to: number; count: number; countWithForecast: number; applications: Tally }
-type Data = { periods: Period[]; applications: { total: Tally; categories: (Tally & { name: string })[] }; categories: { name: string; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
+type Plan = {
+  apply?: [number, number]; rate?: number; market?: { rate: number; source: string }
+  floorCount: number; floor: number; marketFloorCount: number; marketFloor: number; marketMaxCount: number; marketMax: number
+}
+type Data = { periods: Period[]; applications: { total: Tally; categories: (Tally & { name: string })[] }; categories: { name: string; plan?: Plan; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
 
 const yen = (n: number) => `¥${Math.round(n).toLocaleString()}`
+const man = (n: number) => `${Math.round(n / 10_000).toLocaleString()}万円`
+const pct = (n?: number) => (n ? `${Math.round(n * 1000) / 10}%` : '—')
 const sum = (items: Item[]) => items.reduce((s, r) => s + r.amount, 0)
 // 採択率は結果が出た案件（採択＋不採択）に対する割合。結果待ちは含めない
 const rate = (t: Tally) => (t.accepted + t.rejected ? `${Math.round(t.accepted / (t.accepted + t.rejected) * 100)}%` : '—')
@@ -37,6 +43,11 @@ export default function SubsidyRevenuePage() {
   const rows = data?.rows ?? []
   const confirmed = rows.filter(r => r.status === 'confirmed')
   const target = (data?.categories ?? []).reduce((s, c) => s + c.target, 0)
+  // 固め・市場の目標がある年（2027年〜）は二段階で表示する
+  const planned = (data?.categories ?? []).filter(c => c.plan)
+  const tiered = planned.length > 0
+  const planSum = (key: 'floor' | 'floorCount' | 'marketFloor' | 'marketMax' | 'marketFloorCount' | 'marketMaxCount') => planned.reduce((s, c) => s + c.plan![key], 0)
+  const floor = planSum('floor')
   const months = Array.from({ length: 12 }, (_, i) => sum(confirmed.filter(r => Number(r.date.slice(5, 7)) === i + 1)))
   const max = Math.max(...months, 1)
   const names = [...new Set([...(data?.categories ?? []).map(c => c.name), ...rows.map(r => r.category)])]
@@ -67,8 +78,51 @@ export default function SubsidyRevenuePage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="card p-4"><p className="text-xs text-slate-400">確定</p><p className="mt-1 text-2xl font-bold text-emerald-600">{yen(sum(confirmed))}</p></div>
             <div className="card p-4"><p className="text-xs text-slate-400">確定＋見込み</p><p className="mt-1 text-2xl font-bold text-amber-600">{yen(sum(rows))}</p></div>
-            <div className="card p-4"><p className="text-xs text-slate-400">年間目標</p><p className="mt-1 text-2xl font-bold text-slate-900">{yen(target)}</p></div>
+            <div className="card p-4"><p className="text-xs text-slate-400">年間目標{tiered && '（固め／最大）'}</p><p className="mt-1 text-2xl font-bold text-slate-900">{tiered ? `${man(floor)}／${man(target)}` : yen(target)}</p></div>
           </div>
+
+          {tiered && (
+            <div className="card overflow-x-auto p-4">
+              <h3 className="mb-3 font-semibold text-slate-900">{year}年の目標の進み具合（確定）</h3>
+              <div className="relative h-3 rounded-full bg-slate-100">
+                <div className="h-3 rounded-full bg-brand-600" style={{ width: `${target ? Math.min(sum(confirmed) / target, 1) * 100 : 0}%` }} />
+                <div className="absolute -top-1 h-5 w-0.5 bg-amber-600" style={{ left: `${target ? floor / target * 100 : 0}%` }} />
+              </div>
+              <p className="mt-2 text-sm text-slate-600">
+                固め {yen(floor)}まで あと{yen(Math.max(floor - sum(confirmed), 0))}／最大 {yen(target)}まで あと{yen(Math.max(target - sum(confirmed), 0))}
+              </p>
+
+              <h3 className="mb-1 mt-5 font-semibold text-slate-900">目標の内訳と市場の採択率</h3>
+              <p className="mb-3 text-xs text-slate-500">年3回の公募を想定しています。目標は「設定」の採択率で立て、「市場」は最新の公表採択率で計算した参考値です。年末の公募分は入金が翌年になる見込みです。</p>
+              <table className="w-full whitespace-nowrap text-sm">
+                <thead><tr className="border-b border-slate-100 text-xs text-slate-400">
+                  <th className="py-2 text-left">カテゴリ</th><th className="py-2 text-right">申請件数<br />固め／最大</th><th className="py-2 text-right">採択率<br />設定／市場</th>
+                  <th className="py-2 text-right">固め<br />設定</th><th className="py-2 text-right">固め<br />市場</th><th className="py-2 text-right">最大<br />設定</th><th className="py-2 text-right">最大<br />市場</th>
+                </tr></thead>
+                <tbody>
+                  {planned.map(c => (
+                    <tr key={c.name} className="border-b border-slate-50">
+                      <td className="py-2">{c.name}</td>
+                      <td className="py-2 text-right">{c.plan!.apply ? `${c.plan!.apply[0]}／${c.plan!.apply[1]}件` : '—'}</td>
+                      <td className="py-2 text-right">{pct(c.plan!.rate)}／{pct(c.plan!.market?.rate)}</td>
+                      {[[c.plan!.floorCount, c.plan!.floor], [c.plan!.marketFloorCount, c.plan!.marketFloor], [c.targetCount, c.target], [c.plan!.marketMaxCount, c.plan!.marketMax]].map(([count, amount], i) => (
+                        <td key={i} className="py-2 text-right">{man(amount!)}<span className="block text-xs text-slate-400">{count}件</span></td>
+                      ))}
+                    </tr>
+                  ))}
+                  <tr className="font-semibold text-slate-900">
+                    <td className="py-2">合計</td><td /><td />
+                    {[[planSum('floorCount'), floor], [planSum('marketFloorCount'), planSum('marketFloor')], [countOf('targetCount'), target], [planSum('marketMaxCount'), planSum('marketMax')]].map(([count, amount], i) => (
+                      <td key={i} className="py-2 text-right">{man(amount!)}<span className="block text-xs font-normal text-slate-400">{count}件</span></td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+              <p className="mt-2 text-xs text-slate-400">
+                市場の採択率：{planned.filter(c => c.plan!.market).map(c => `${c.name}は${c.plan!.market!.source}`).join('、')}
+              </p>
+            </div>
+          )}
 
           <div className="card overflow-x-auto p-4">
             <h3 className="mb-1 font-semibold text-slate-900">申請件数・採択件数</h3>
@@ -123,7 +177,7 @@ export default function SubsidyRevenuePage() {
                     <td className="py-2">{c.name}</td>
                     <td className="py-2 text-right">{c.count}件</td>
                     <td className="py-2 text-right">{c.countWithForecast}件</td>
-                    <td className="py-2 text-right">{c.targetCount ? `${c.targetCount}件` : '—'}</td>
+                    <td className="py-2 text-right">{!c.targetCount ? '—' : tiered ? `固め${c.name === '合計' ? planSum('floorCount') : (c as { plan?: Plan }).plan?.floorCount ?? 0}／最大${c.targetCount}件` : `${c.targetCount}件`}</td>
                     <td className="py-2 text-right">{c.targetCount ? `${Math.round(c.count / c.targetCount * 100)}%` : '—'}</td>
                   </tr>
                 ))}
@@ -147,7 +201,7 @@ export default function SubsidyRevenuePage() {
                       <td className="py-2">{c.name}</td>
                       <td className="py-2 text-right">{yen(done)}</td>
                       <td className="py-2 text-right">{yen(sum(own))}</td>
-                      <td className="py-2 text-right">{c.target ? yen(c.target) : '—'}</td>
+                      <td className="py-2 text-right">{!c.target ? '—' : c.plan ? `固め${yen(c.plan.floor)}／最大${yen(c.target)}` : yen(c.target)}</td>
                       <td className="py-2 text-right">{c.target ? `${Math.round(done / c.target * 100)}%` : '—'}</td>
                     </tr>
                   )
@@ -174,7 +228,7 @@ export default function SubsidyRevenuePage() {
           {view === 'period' && (
             <>
               <p className="text-xs text-slate-500">
-                1年を4か月ずつに分けています。期間の目標は年間目標（{yen(target)}・{countOf('targetCount')}件）の3分の1です。
+                1年を4か月ずつに分けています。期間の目標は年間目標（{tiered ? `固め${yen(floor)}・最大${yen(target)}` : `${yen(target)}・${countOf('targetCount')}件`}）の3分の1です。
               </p>
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
                 {data.periods.map(period => {
@@ -187,7 +241,9 @@ export default function SubsidyRevenuePage() {
                     <div key={period.from} className={`card p-4 ${current ? 'ring-2 ring-brand-600' : ''}`}>
                       <h3 className="font-semibold text-slate-900">{period.from}〜{period.to}月{current && <span className="ml-2 text-xs text-brand-700">今の期間</span>}</h3>
                       <p className="mt-2 text-2xl font-bold text-emerald-600">{yen(done)}</p>
-                      <p className="text-xs text-slate-500">確定・目標{yen(goal)}の{percent(done, goal)}</p>
+                      <p className="text-xs text-slate-500">{tiered
+                        ? `確定・固め${yen(floor / 3)}の${percent(done, floor / 3)}／最大${yen(goal)}の${percent(done, goal)}`
+                        : `確定・目標${yen(goal)}の${percent(done, goal)}`}</p>
                       <div className="mt-2 h-2 rounded-full bg-slate-100">
                         <div className="h-2 rounded-full bg-brand-600" style={{ width: `${goal ? Math.min(done / goal, 1) * 100 : 0}%` }} />
                       </div>
