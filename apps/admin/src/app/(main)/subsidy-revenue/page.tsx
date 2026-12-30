@@ -90,7 +90,7 @@ export default function SubsidyRevenuePage() {
                 <div className="absolute -top-1 h-5 w-0.5 bg-amber-600" style={{ left: `${target ? floor / target * 100 : 0}%` }} />
               </div>
               <p className="mt-2 text-sm text-slate-600">
-                固め {yen(floor)}まで あと{yen(Math.max(floor - sum(confirmed), 0))}／最大 {yen(target)}まで あと{yen(Math.max(target - sum(confirmed), 0))}
+                固め {yen(floor)}まで <b>{percent(sum(confirmed), floor)}</b>（あと{yen(Math.max(floor - sum(confirmed), 0))}）／最大 {yen(target)}まで <b>{percent(sum(confirmed), target)}</b>（あと{yen(Math.max(target - sum(confirmed), 0))}）
               </p>
 
               <h3 className="mb-1 mt-5 font-semibold text-slate-900">目標の内訳と市場の採択率</h3>

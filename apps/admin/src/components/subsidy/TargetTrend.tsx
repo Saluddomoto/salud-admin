@@ -20,11 +20,13 @@ function Chart({ title, unit, floor, top, done, extra }: {
   const x = (i: number) => 6 + (388 / 12) * (i + 0.5)
   const line = (goal: number) => MONTHS.map(m => `${x(m - 1)},${y(goal * m / 12)}`)
   const show = (v: number) => Math.round(v).toLocaleString()
+  // 進捗は年間の目標に対する確定分（12月の累計）の割合
+  const reached = (goal: number) => (goal ? `${Math.round(done[11]! / goal * 100)}%` : '—')
   return (
     <div>
       <h4 className="text-sm font-semibold text-slate-900">
         {title}
-        <span className="ml-2 text-xs font-normal text-slate-500">{top ? `固め ${show(floor)}${unit}／最大 ${show(top)}${unit}` : '目標なし'}</span>
+        <span className="ml-2 text-xs font-normal text-slate-500">{top ? `固め ${show(floor)}${unit}：${reached(floor)}／最大 ${show(top)}${unit}：${reached(top)}` : '目標なし'}</span>
       </h4>
       <svg viewBox="0 0 400 190" className="w-full" role="img" aria-label={`${title}の累計の推移`}>
         <line x1="6" x2="394" y1="158" y2="158" stroke="#cbd5e1" />
