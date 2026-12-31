@@ -5,8 +5,8 @@ type Category = { name: string; target: number; targetCount: number; plan?: { fl
 
 const GROUPS = [
   { label: '持続化補助金（小規模）', has: (c: string) => c === '持続化補助金' },
-  { label: '省力化・新事業進出／ものづくり', has: (c: string) => c === '省力化補助金' || c.startsWith('新事業進出') },
-  { label: 'その他補助金', has: (c: string) => c !== '持続化補助金' && c !== '省力化補助金' && !c.startsWith('新事業進出') },
+  { label: '省力化・新事業進出／ものづくり', has: (c: string) => c === '省力化補助金' || c.startsWith('新事業進出') || c.startsWith('ものづくり') },
+  { label: 'その他補助金', has: (c: string) => c !== '持続化補助金' && c !== '省力化補助金' && !c.startsWith('新事業進出') && !c.startsWith('ものづくり') },
 ]
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
 const cumulative = (values: number[]) => values.map((_, i) => values.slice(0, i + 1).reduce((a, b) => a + b, 0))
@@ -26,7 +26,7 @@ function Chart({ title, unit, floor, top, done, extra }: {
     <div>
       <h4 className="text-sm font-semibold text-slate-900">
         {title}
-        <span className="ml-2 text-xs font-normal text-slate-500">{top ? `固め ${show(floor)}${unit}：${reached(floor)}／最大 ${show(top)}${unit}：${reached(top)}` : '目標なし'}</span>
+        <span className="ml-2 text-xs font-normal text-slate-500">{!top ? '目標なし' : floor === top ? `目標 ${show(top)}${unit}：${reached(top)}` : `固め ${show(floor)}${unit}：${reached(floor)}／最大 ${show(top)}${unit}：${reached(top)}`}</span>
       </h4>
       <svg viewBox="0 0 400 190" className="w-full" role="img" aria-label={`${title}の累計の推移`}>
         <line x1="6" x2="394" y1="158" y2="158" stroke="#cbd5e1" />
@@ -46,11 +46,16 @@ function Chart({ title, unit, floor, top, done, extra }: {
 }
 
 export function TargetTrend({ year, rows, applied, categories }: { year: number; rows: Item[]; applied: Applied[]; categories: Category[] }) {
+  // 固め・最大の二段階がない年（2026年まで）は、年間目標の線1本で表示する
+  const tiered = categories.some(c => c.plan)
   return (
     <div className="card p-4">
       <h3 className="font-semibold text-slate-900">{year}年の推移（月ごとの累計）</h3>
       <p className="mb-3 text-xs text-slate-500">
-        黒い線は固め（下）と最大（上）の目標を12か月に均等に割ったものです。緑は固め以上、オレンジは固め未満、売上の薄い灰色は見込みを含めた額です。件数は申請の締切月で数えます。
+        {tiered
+          ? '黒い線は固め（下）と最大（上）の目標を12か月に均等に割ったものです。緑は固め以上、オレンジは固め未満、'
+          : '黒い線は年間目標を12か月に均等に割ったものです。緑は目標以上、オレンジは目標未満、'}
+        売上の薄い灰色は見込みを含めた額です。件数は申請の締切月で数えます。
       </p>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {GROUPS.map(group => {
@@ -64,10 +69,10 @@ export function TargetTrend({ year, rows, applied, categories }: { year: number;
           return (
             <div key={group.label} className="flex flex-col gap-4">
               <h3 className="rounded-lg bg-sky-900 py-1.5 text-center text-sm font-semibold text-white">{group.label}</h3>
-              <Chart title="売上（万円）" unit="万" floor={total(c => c.plan?.floor ?? 0) / 10_000} top={total(c => c.target) / 10_000}
+              <Chart title="売上（万円）" unit="万" floor={total(c => tiered ? c.plan?.floor ?? 0 : c.target) / 10_000} top={total(c => c.target) / 10_000}
                 done={sales(rows.filter(r => r.status === 'confirmed'))} extra={sales(rows)} />
               <Chart title="申請件数" unit="件" floor={total(c => c.plan?.apply?.[0] ?? 0)} top={total(c => c.plan?.apply?.[1] ?? 0)} done={count()} />
-              <Chart title="採択件数" unit="件" floor={total(c => c.plan?.floorCount ?? 0)} top={total(c => c.targetCount)} done={count(['accepted', 'completed'])} />
+              <Chart title="採択件数" unit="件" floor={total(c => tiered ? c.plan?.floorCount ?? 0 : c.targetCount)} top={total(c => c.targetCount)} done={count(['accepted', 'completed'])} />
             </div>
           )
         })}

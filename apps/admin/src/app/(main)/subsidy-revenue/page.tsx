@@ -125,7 +125,7 @@ export default function SubsidyRevenuePage() {
             </div>
           )}
 
-          {tiered && <TargetTrend year={year} rows={rows} applied={data.applied} categories={data.categories} />}
+          <TargetTrend year={year} rows={rows} applied={data.applied} categories={data.categories} />
 
           <div className="card overflow-x-auto p-4">
             <h3 className="mb-1 font-semibold text-slate-900">申請件数・採択件数</h3>
