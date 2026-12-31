@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { createAdminClient } from '@/lib/supabase-admin'
-import { buildLedgerRows, type Row } from '@/lib/revenueRows'
+import { buildLedgerRows, deriveProjectRows, type Row } from '@/lib/revenueRows'
 import {
   annualTargetAmount, businessLineOfCategory, categoriesForYear,
   categoryForDate, matchRevenueCategoryFromSubsidyName,
@@ -76,17 +76,25 @@ export async function GET(req: Request) {
 
   // 申請件数・採択件数は案件から数える。年は申請の締切日（未入力なら登録日）の年。
   // 申請準備中・見込み・失注、融資サポート、実績報告サポートだけの案件は数えない。
-  const applied = projects.data.filter(p => {
+  const appliedProjects = projects.data.filter(p => {
     const name: string = p.subsidy_name ?? ''
     const reportOnly = p.support_items?.includes('実績報告サポート') && !p.applied_amount && !p.base_fee
     return p.project_type !== 'web' && ['submitted', 'accepted', 'rejected', 'completed'].includes(p.status)
       && !name.includes('実績報告') && !name.includes('融資') && !reportOnly
       && String(p.deadline ?? p.created_at).startsWith(`${year}-`)
-  }).map(p => ({
+  })
+  const applied = appliedProjects.map(p => ({
     status: p.status as string,
     month: Number(String(p.deadline ?? p.created_at).slice(5, 7)),
     category: categoryForDate(matchRevenueCategoryFromSubsidyName(p.subsidy_name ?? '')?.name ?? 'その他', p.deadline ?? p.created_at),
   }))
+  // この年に申請した分のうち、まだ年内の確定になっていない額（申請した年の表示に含める）。
+  // 結果待ちは採択された場合の見込み、翌年以降に確定した分は確定として返す。
+  const waitingIds = new Set(appliedProjects.filter(p => p.status === 'submitted').map(p => p.id))
+  const pending = deriveProjectRows(appliedProjects)
+    .filter(r => businessLineOfCategory(r.category) === 'subsidy'
+      && (r.status === 'forecast' ? waitingIds.has(r.projectId) : r.entry_date > `${year}-12-31`))
+    .map(r => ({ category: r.category, amount: Number(r.amount_excl_tax), status: r.status }))
   const tally = (items: typeof applied) => ({
     applied: items.length,
     accepted: items.filter(a => a.status === 'accepted' || a.status === 'completed').length,
@@ -115,6 +123,7 @@ export async function GET(req: Request) {
   return NextResponse.json({
     periods,
     applications,
+    pending,
     // 推移グラフ用（顧客名などは含めない）
     applied: applied.map(a => ({ month: a.month, category: a.category, status: a.status })),
     categories,

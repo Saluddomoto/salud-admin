@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { TargetTrend } from '@/components/subsidy/TargetTrend'
+import { PendingOutlook } from '@/components/subsidy/PendingOutlook'
 
 type Item = { id: string; date: string; payer: string; category: string; amount: number; status: 'confirmed' | 'forecast' }
 type Tally = { applied: number; accepted: number; rejected: number; waiting: number }
@@ -11,7 +12,7 @@ type Plan = {
   apply?: [number, number]; rate?: number; market?: { rate: number; source: string }
   floorCount: number; floor: number; marketFloorCount: number; marketFloor: number; marketMaxCount: number; marketMax: number
 }
-type Data = { applied: { month: number; category: string; status: string }[]; periods: Period[]; applications: { total: Tally; categories: (Tally & { name: string })[] }; categories: { name: string; plan?: Plan; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
+type Data = { applied: { month: number; category: string; status: string }[]; periods: Period[]; applications: { total: Tally; categories: (Tally & { name: string })[] }; pending: { category: string; amount: number; status: 'confirmed' | 'forecast' }[]; categories: { name: string; plan?: Plan; target: number; targetCount: number; count: number; countWithForecast: number }[]; rows: Item[] }
 
 const yen = (n: number) => `¥${Math.round(n).toLocaleString()}`
 const man = (n: number) => `${Math.round(n / 10_000).toLocaleString()}万円`
@@ -124,6 +125,8 @@ export default function SubsidyRevenuePage() {
               </p>
             </div>
           )}
+
+          {data.pending.length > 0 && <PendingOutlook year={year} rows={rows} pending={data.pending} applied={data.applied} categories={data.categories} />}
 
           <TargetTrend year={year} rows={rows} applied={data.applied} categories={data.categories} />
 

@@ -3,7 +3,7 @@ type Item = { date: string; category: string; amount: number; status: 'confirmed
 type Applied = { month: number; category: string; status: string }
 type Category = { name: string; target: number; targetCount: number; plan?: { floor: number; floorCount: number; apply?: [number, number] } }
 
-const GROUPS = [
+export const GROUPS = [
   { label: '持続化補助金（小規模）', has: (c: string) => c === '持続化補助金' },
   { label: '省力化・新事業進出／ものづくり', has: (c: string) => c === '省力化補助金' || c.startsWith('新事業進出') || c.startsWith('ものづくり') },
   { label: 'その他補助金', has: (c: string) => c !== '持続化補助金' && c !== '省力化補助金' && !c.startsWith('新事業進出') && !c.startsWith('ものづくり') },
